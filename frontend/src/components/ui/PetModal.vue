@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue'
 import type { Pet } from '@/types'
-import { getGroupColor } from '@/utils/groupColors'
-import { getAttributeIconPath } from '@/utils/attributeIcons'
+import { getGroupColor } from '@/utils/constants/groupColors'
+import { getAttributeIconPath } from '@/utils/constants/attributeIcons'
 
 interface Props {
   pet: Pet | null

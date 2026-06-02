@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { FilterOptions } from '@/types'
 import { ref } from 'vue'
-import { getAttributeIconPath } from '@/utils/attributeIcons'
+import { getAttributeIconPath } from '@/utils/constants/attributeIcons'
 
 const ATTRIBUTES = ['普', '草', '火', '水', '光', '地', '冰', '龙', '电', '毒', '虫', '武', '翼', '萌', '幽', '恶', '机', '幻']
 

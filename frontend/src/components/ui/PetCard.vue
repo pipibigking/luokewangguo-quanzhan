@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Pet } from '@/types'
-import { getGroupColor } from '@/utils/groupColors'
-import { getAttributeIconPath } from '@/utils/attributeIcons'
+import { getGroupColor } from '@/utils/constants/groupColors'
+import { getAttributeIconPath } from '@/utils/constants/attributeIcons'
 
 interface Props {
   pet: Pet

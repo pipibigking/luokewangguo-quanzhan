@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted, onUnmounted, watch, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { getPets, getGroups } from '@/api'
+import { getPets, getGroups, getSiteConfig, getCachedSiteConfig } from '@/api'
 import type { Pet, FilterOptions } from '@/types'
-import { initGroupColors } from '@/utils/groupColors'
-import PetCard from '@/components/PetCard.vue'
-import PetModal from '@/components/PetModal.vue'
-import MessageModal from '@/components/MessageModal.vue'
-import FilterBar from '@/components/FilterBar.vue'
-import AnnouncementBar from '@/components/AnnouncementBar.vue'
-import HeaderParticles from '@/components/HeaderParticles.vue'
+import { initGroupColors } from '@/utils/constants/groupColors'
+import PetCard from '@/components/ui/PetCard.vue'
+import PetModal from '@/components/ui/PetModal.vue'
+import MessageModal from '@/components/ui/MessageModal.vue'
+import FilterBar from '@/components/ui/FilterBar.vue'
+import AnnouncementBar from '@/components/ui/AnnouncementBar.vue'
+import HeaderParticles from '@/components/ui/HeaderParticles.vue'
 
 const router = useRouter()
 
@@ -24,6 +24,34 @@ const canvasBgRef = ref<HTMLCanvasElement | null>(null)
 const canvasSnowRef = ref<HTMLCanvasElement | null>(null)
 const titleIconSrc = '/images/balls/棱镜球.png'
 const prismBallRef = ref<HTMLElement | null>(null)
+const cachedConfig = getCachedSiteConfig()
+const siteConfig = ref<Record<string, string>>(cachedConfig || { qq_group: '', phone: '', qq: '', game_id: '' })
+const headerBgUrl = ref(cachedConfig?.['bg_home'] || '')
+
+async function loadSiteConfig() {
+    try {
+        const config = await getSiteConfig()
+        siteConfig.value = config
+        headerBgUrl.value = config['bg_home'] || '/images/bg/高举迪莫.jpg'
+    } catch (err) {
+        console.error('加载站点配置失败:', err)
+        if (!headerBgUrl.value) {
+            headerBgUrl.value = '/images/bg/高举迪莫.jpg'
+        }
+    }
+}
+
+const headerBgWrapperStyle = computed(() => {
+    const scale = parseFloat(siteConfig.value['bg_home_scale'] || '100') / 100
+    const posX = parseFloat(siteConfig.value['bg_home_pos_x'] || '50')
+    const posY = parseFloat(siteConfig.value['bg_home_pos_y'] || '50')
+    return {
+        width: `${scale * 100}%`,
+        height: `${scale * 100}%`,
+        left: `${50 - posX * scale}%`,
+        top: `${50 - posY * scale}%`
+    }
+})
 
 // ──── 棱镜球 Animatable 交互（参照 animejs createAnimatable + Draggable） ────
 const prismState = reactive({
@@ -658,6 +686,7 @@ onMounted(async () => {
   await initGroupColors()
   loadGroups()
   loadPets()
+  loadSiteConfig()
 })
 
 onUnmounted(() => {
@@ -673,6 +702,9 @@ onUnmounted(() => {
     
     <!-- 顶部标题 -->
     <header class="app-header">
+      <div v-if="headerBgUrl" class="header-bg-wrapper" :style="headerBgWrapperStyle">
+        <img :src="headerBgUrl" class="header-bg-img" alt="Header 背景" />
+      </div>
       <!-- Header 粒子效果 -->
       <HeaderParticles />
       <div class="header-content">
@@ -688,7 +720,7 @@ onUnmounted(() => {
             {{ item.char }}
           </span>
         </h1>
-        <p class="header-subtitle">异色精灵图鉴</p>
+        <p class="header-subtitle">精灵图鉴</p>
       </div>
       <div class="header-glow"></div>
     </header>
@@ -815,15 +847,28 @@ body {
 
 /* Header 样式 */
 .app-header {
-  background: url('/images/bg/高举迪莫.jpg') center center / cover no-repeat;
   padding: 60px 24px 70px 24px;
   text-align: center;
-  box-shadow: 
-    0 20px 60px rgba(15, 23, 42, 0.6), 
+  box-shadow:
+    0 20px 60px rgba(15, 23, 42, 0.6),
     0 -10px 40px rgba(96, 165, 250, 0.08) inset;
   position: relative;
   overflow: hidden;
   border-bottom: 2px solid rgba(255, 255, 255, 0.3);
+}
+
+.header-bg-wrapper {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.header-bg-img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
 }
 
 .app-header::before {
@@ -834,7 +879,7 @@ body {
   right: 0;
   bottom: 0;
   background: rgba(0, 0, 0, 0.4);
-  z-index: 0;
+  z-index: 1;
 }
 
 .header-glow {
@@ -843,7 +888,7 @@ body {
 
 .header-content {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1371,5 +1416,165 @@ body {
   0% { transform: scale(0); }
   60% { transform: scale(1.3); }
   100% { transform: scale(1); }
+}
+
+/* ======== 响应式适配 ======== */
+
+@media (max-width: 1024px) {
+  .header-title {
+    font-size: 40px;
+    letter-spacing: 6px;
+  }
+
+  .title-char {
+    font-size: 52px;
+  }
+
+  .header-subtitle {
+    font-size: 18px;
+  }
+
+  .pets-grid {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 20px;
+  }
+}
+
+@media (max-width: 768px) {
+  .app-header {
+    padding: 40px 16px 50px 16px;
+  }
+
+  .header-title {
+    font-size: 28px;
+    letter-spacing: 4px;
+  }
+
+  .title-char {
+    font-size: 34px;
+    letter-spacing: 2px;
+  }
+
+  .header-subtitle {
+    font-size: 15px;
+    letter-spacing: 2px;
+  }
+
+  .title-icon {
+    width: 52px;
+    height: 52px;
+  }
+
+  .main-content {
+    padding: 24px 12px;
+  }
+
+  .pets-grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 14px;
+    margin-top: 20px;
+  }
+
+  .float-btn-group {
+    bottom: 16px;
+    right: 16px;
+    gap: 12px;
+  }
+
+  .float-msg-btn,
+  .admin-entry {
+    width: 48px;
+    height: 48px;
+  }
+
+  .float-msg-icon {
+    font-size: 22px;
+  }
+
+  .admin-entry-icon {
+    font-size: 16px;
+  }
+
+  .app-footer {
+    padding: 24px 16px;
+    margin-top: 40px;
+  }
+
+  .footer-text {
+    font-size: 13px;
+  }
+
+  .loading-container {
+    padding: 80px 16px;
+  }
+
+  .loading-spinner {
+    width: 56px;
+    height: 56px;
+  }
+
+  .error-container,
+  .empty-container {
+    padding: 36px 24px;
+    margin: 48px 16px;
+    max-width: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .app-header {
+    padding: 28px 12px 36px 12px;
+  }
+
+  .header-title {
+    font-size: 22px;
+    letter-spacing: 2px;
+  }
+
+  .title-char {
+    font-size: 26px;
+    letter-spacing: 1px;
+  }
+
+  .header-subtitle {
+    font-size: 13px;
+  }
+
+  .title-icon {
+    width: 40px;
+    height: 40px;
+    margin-bottom: 4px;
+  }
+
+  .main-content {
+    padding: 16px 8px;
+  }
+
+  .pets-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin-top: 14px;
+  }
+
+  .loading-text {
+    font-size: 15px;
+  }
+
+  .float-btn-group {
+    bottom: 12px;
+    right: 12px;
+    gap: 10px;
+  }
+
+  .float-msg-btn,
+  .admin-entry {
+    width: 42px;
+    height: 42px;
+  }
+
+  .app-footer {
+    padding: 18px 12px;
+    margin-top: 28px;
+  }
 }
 </style>

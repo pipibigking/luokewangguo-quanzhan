@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { getMessages, createMessage, getMessageAvatars } from '@/api'
-import type { Message } from '@/types'
+import { getMessages, createMessage, getMessageAvatars, getMessageReplies, createMessageReply } from '@/api'
+import type { Message, MessageReply } from '@/types'
 
 const props = defineProps<{ visible: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -140,14 +140,13 @@ function runCooldownTick(endTime: number) {
 
 function fmtTime(dateStr: string): string {
     if (!dateStr) return ''
-    const d = new Date(dateStr.includes('Z') || dateStr.includes('+') ? dateStr : dateStr + 'Z')
+    const d = new Date(dateStr + 'Z')
     if (isNaN(d.getTime())) return dateStr
     const pad = (n: number) => n.toString().padStart(2, '0')
     return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 function handleOverlayClick() {
-    // 仅保留右上角×按钮关闭，点击遮罩不关闭
 }
 
 watch(() => props.visible, (v) => {
@@ -171,6 +170,79 @@ onMounted(() => {
 onUnmounted(() => {
     cancelAnimationFrame(cooldownAnimId)
 })
+
+const repliesMap = ref<Record<number, MessageReply[]>>({})
+const expandedReplies = ref<Set<number>>(new Set())
+const loadingReplies = ref<Set<number>>(new Set())
+
+const adminAvatarSrc = '/images/avatar/迪莫.jpg'
+
+const userReplyTarget = ref<number | null>(null)
+const userReplyInput = ref('')
+
+function openUserReply(replyId: number) {
+    userReplyTarget.value = userReplyTarget.value === replyId ? null : replyId
+    userReplyInput.value = ''
+}
+
+async function submitUserReply(msgId: number) {
+    const content = userReplyInput.value.trim()
+    if (!content || !nickname.value.trim()) {
+        showToast('请先填写昵称', 'error')
+        return
+    }
+    const msg = messages.value.find(m => m.id === msgId)
+    if (!msg || nickname.value.trim() !== msg.nickname) {
+        showToast('只有该留言的发送者可以回复', 'error')
+        return
+    }
+    try {
+        const avatarUrl = avatars.value[selectedAvatar.value]?.src || builtinAvatarFallback[0].src
+        const parentId = userReplyTarget.value || 0
+        const reply = await createMessageReply(msgId, content, nickname.value.trim(), avatarUrl, parentId)
+        if (!repliesMap.value[msgId]) {
+            repliesMap.value[msgId] = []
+        }
+        repliesMap.value[msgId] = [...repliesMap.value[msgId], reply]
+        userReplyTarget.value = null
+        userReplyInput.value = ''
+        showToast('回复已发送', 'success')
+    } catch (err: any) {
+        const detail = err?.response?.data?.detail || '回复失败'
+        showToast(detail, 'error')
+    }
+}
+
+async function toggleReplies(msgId: number) {
+    if (expandedReplies.value.has(msgId)) {
+        expandedReplies.value.delete(msgId)
+        expandedReplies.value = new Set(expandedReplies.value)
+        return
+    }
+    expandedReplies.value = new Set(expandedReplies.value).add(msgId)
+    if (!repliesMap.value[msgId]) {
+        await loadReplies(msgId)
+    }
+}
+
+async function loadReplies(msgId: number) {
+    if (loadingReplies.value.has(msgId)) return
+    loadingReplies.value = new Set(loadingReplies.value).add(msgId)
+    try {
+        repliesMap.value[msgId] = await getMessageReplies(msgId)
+    } catch {
+    } finally {
+        loadingReplies.value.delete(msgId)
+        loadingReplies.value = new Set(loadingReplies.value)
+    }
+}
+
+function getReplyAuthorName(msgId: number, replyId: number): string {
+    const list = repliesMap.value[msgId] || []
+    const parent = list.find(r => r.id === replyId)
+    if (!parent) return ''
+    return parent.nickname || '管理员'
+}
 </script>
 
 <template>
@@ -220,6 +292,35 @@ onUnmounted(() => {
                             <span class="msg-bubble-time">{{ fmtTime(msg.created_at) }}</span>
                         </div>
                         <p class="msg-bubble-text">{{ msg.content }}</p>
+                        <div v-if="msg.has_reply" class="msg-reply-toggle" @click="toggleReplies(msg.id)">
+                            <span class="msg-reply-toggle-icon">{{ expandedReplies.has(msg.id) ? '▾' : '▸' }}</span>
+                            <span class="msg-reply-badge">展开查看回复</span>
+                        </div>
+                        <div v-if="expandedReplies.has(msg.id)" class="msg-replies">
+                            <div v-if="loadingReplies.has(msg.id)" class="msg-replies-loading">加载中...</div>
+                            <div v-else-if="repliesMap[msg.id]?.length" class="msg-reply-list">
+                                <div v-for="reply in repliesMap[msg.id]" :key="reply.id" class="msg-reply-item" :class="{ 'is-user-reply': reply.nickname, 'is-nested': reply.parent_reply_id > 0 }">
+                                    <div v-if="reply.parent_reply_id > 0" class="msg-reply-context">
+                                        <span class="msg-reply-context-line"></span>
+                                        <span class="msg-reply-context-text">回复 {{ getReplyAuthorName(msg.id, reply.parent_reply_id) }}</span>
+                                    </div>
+                                    <div class="msg-reply-head">
+                                        <img v-if="!reply.nickname" :src="reply.avatar_url || adminAvatarSrc" class="msg-reply-avatar" alt="管理员">
+                                        <img v-if="reply.nickname && reply.avatar_url" :src="reply.avatar_url" class="msg-reply-avatar" :alt="reply.nickname">
+                                        <span v-else-if="reply.nickname" class="msg-reply-user-avatar">{{ reply.nickname.charAt(0) }}</span>
+                                        <span v-if="!reply.nickname" class="msg-reply-admin">管理员</span>
+                                        <span v-else class="msg-reply-user-label">{{ reply.nickname }}</span>
+                                        <span class="msg-reply-time">{{ fmtTime(reply.created_at) }}</span>
+                                    </div>
+                                    <p class="msg-reply-text">{{ reply.content }}</p>
+                                    <button v-if="!reply.nickname && nickname.trim() === msg.nickname" class="msg-reply-action-btn" @click.stop="openUserReply(reply.id)">回复</button>
+                                    <div v-if="userReplyTarget === reply.id" class="msg-user-reply-area">
+                                        <input v-model="userReplyInput" class="msg-user-reply-input" placeholder="输入回复..." maxlength="200" @keydown.enter.prevent="submitUserReply(msg.id)">
+                                        <button class="msg-user-reply-submit" :disabled="!userReplyInput.trim()" @click="submitUserReply(msg.id)">发送</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -297,7 +398,6 @@ onUnmounted(() => {
             </div>
         </div>
 
-        <!-- 头像选择弹窗 -->
         <div v-if="showAvatarPicker" class="picker-overlay" @click="showAvatarPicker = false">
             <div class="picker-dialog" @click.stop>
                 <div class="picker-header">
@@ -326,8 +426,6 @@ onUnmounted(() => {
 .msg-overlay {
     position: fixed;
     inset: 0;
-    background: rgba(10, 15, 37, 0.7);
-    backdrop-filter: blur(8px);
     display: flex;
     justify-content: flex-end;
     z-index: 1000;
@@ -360,7 +458,9 @@ onUnmounted(() => {
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(0, 0, 0, 0.6);
+    background: rgba(248, 250, 252, 0.35);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
     pointer-events: none;
     z-index: 0;
 }
@@ -376,13 +476,12 @@ onUnmounted(() => {
     }
 }
 
-/* ======== 头部 ======== */
 .msg-panel-head {
     display: flex;
     justify-content: space-between;
     align-items: center;
     padding: 24px 24px 20px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.25);
     flex-shrink: 0;
     position: relative;
     z-index: 1;
@@ -397,7 +496,7 @@ onUnmounted(() => {
 .msg-panel-title h2 {
     font-size: 20px;
     font-weight: 700;
-    color: #e2e8f0;
+    color: #0f172a;
     margin: 0;
     letter-spacing: 2px;
 }
@@ -409,20 +508,20 @@ onUnmounted(() => {
 .msg-panel-badge {
     font-size: 12px;
     font-weight: 700;
-    color: #a5b4fc;
-    background: rgba(99, 102, 241, 0.15);
+    color: #0f766e;
+    background: rgba(20, 184, 166, 0.12);
     padding: 3px 10px;
     border-radius: 20px;
-    border: 1px solid rgba(99, 102, 241, 0.25);
+    border: 1px solid rgba(20, 184, 166, 0.25);
 }
 
 .msg-panel-close {
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    border: 2px solid rgba(255, 255, 255, 0.15);
-    background: rgba(255, 255, 255, 0.05);
-    color: #94a3b8;
+    border: 2px solid rgba(148, 163, 184, 0.3);
+    background: rgba(255, 255, 255, 0.8);
+    color: #64748b;
     font-size: 18px;
     cursor: pointer;
     transition: all 0.25s ease;
@@ -432,13 +531,12 @@ onUnmounted(() => {
 }
 
 .msg-panel-close:hover {
-    background: rgba(239, 68, 68, 0.7);
+    background: rgba(239, 68, 68, 0.9);
     border-color: transparent;
     color: #fff;
     transform: rotate(90deg) scale(1.1);
 }
 
-/* ======== Toast ======== */
 .msg-toast {
     margin: 12px 24px 0;
     padding: 10px 18px;
@@ -452,15 +550,15 @@ onUnmounted(() => {
 }
 
 .msg-toast.success {
-    background: rgba(16, 185, 129, 0.15);
-    color: #34d399;
+    background: rgba(16, 185, 129, 0.12);
+    color: #047857;
     border: 1px solid rgba(16, 185, 129, 0.3);
 }
 
 .msg-toast.error {
-    background: rgba(239, 68, 68, 0.15);
-    color: #f87171;
-    border: 1px solid rgba(239, 68, 68, 0.3);
+    background: rgba(239, 68, 68, 0.1);
+    color: #dc2626;
+    border: 1px solid rgba(239, 68, 68, 0.25);
 }
 
 @keyframes toastPop {
@@ -468,7 +566,6 @@ onUnmounted(() => {
     to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-/* ======== 留言列表 ======== */
 .msg-list {
     flex: 1;
     overflow-y: auto;
@@ -481,12 +578,12 @@ onUnmounted(() => {
 }
 
 .msg-list::-webkit-scrollbar {
-    width: 4px;
+    width: 5px;
 }
 
 .msg-list::-webkit-scrollbar-thumb {
-    background: rgba(99, 102, 241, 0.3);
-    border-radius: 2px;
+    background: rgba(20, 184, 166, 0.35);
+    border-radius: 3px;
 }
 
 .msg-loading,
@@ -498,15 +595,15 @@ onUnmounted(() => {
     justify-content: center;
     gap: 8px;
     padding: 48px 16px;
-    color: #94a3b8;
+    color: #64748b;
     font-size: 14px;
 }
 
 .loading-dot {
     width: 24px;
     height: 24px;
-    border: 3px solid rgba(99, 102, 241, 0.2);
-    border-top-color: #6366f1;
+    border: 3px solid rgba(20, 184, 166, 0.2);
+    border-top-color: #14b8a6;
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
 }
@@ -519,11 +616,10 @@ onUnmounted(() => {
 
 .empty-sub {
     font-size: 12px;
-    color: #64748b;
+    color: #94a3b8;
     margin: 0;
 }
 
-/* ======== 留言气泡 ======== */
 .msg-bubble {
     display: flex;
     gap: 12px;
@@ -547,8 +643,8 @@ onUnmounted(() => {
     min-width: 40px;
     border-radius: 50%;
     overflow: hidden;
-    border: 2px solid rgba(255, 255, 255, 0.3);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+    border: 2px solid rgba(20, 184, 166, 0.3);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
 
 .msg-bubble-avatar img {
@@ -572,12 +668,12 @@ onUnmounted(() => {
 .msg-bubble-name {
     font-size: 13px;
     font-weight: 700;
-    color: #a5b4fc;
+    color: #0f172a;
 }
 
 .msg-bubble-time {
     font-size: 11px;
-    color: #ffffff;
+    color: #64748b;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     flex-shrink: 0;
@@ -585,17 +681,233 @@ onUnmounted(() => {
 
 .msg-bubble-text {
     font-size: 14px;
-    color: #cbd5e1;
+    color: #1e293b;
     line-height: 1.65;
     margin: 0;
     word-break: break-all;
-    background: rgba(0, 0, 0, 0.4);
+    background: rgba(255, 255, 255, 0.82);
     border-radius: 12px;
     padding: 10px 14px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(20, 184, 166, 0.15);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
 }
 
-/* ======== 头像选择器 ======== */
+.msg-reply-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: rgba(20, 184, 166, 0.1);
+    border: 1px solid rgba(20, 184, 166, 0.2);
+    cursor: pointer;
+    transition: all 0.2s;
+    user-select: none;
+}
+
+.msg-reply-toggle:hover {
+    background: rgba(20, 184, 166, 0.18);
+}
+
+.msg-reply-toggle-icon {
+    font-size: 12px;
+    color: #0f766e;
+}
+
+.msg-reply-badge {
+    font-size: 12px;
+    color: #0f766e;
+    font-weight: 700;
+}
+
+.msg-replies {
+    margin-top: 8px;
+    padding: 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.55);
+    border: 1px solid rgba(20, 184, 166, 0.12);
+}
+
+.msg-replies-loading {
+    text-align: center;
+    color: #0f766e;
+    font-size: 12px;
+    padding: 4px;
+}
+
+.msg-reply-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.msg-reply-item {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.78);
+    border: 1px solid rgba(20, 184, 166, 0.12);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.msg-reply-item.is-user-reply {
+    background: rgba(255, 251, 235, 0.92);
+    border-color: rgba(245, 158, 11, 0.18);
+}
+
+.msg-reply-item.is-nested {
+    margin-left: 16px;
+    position: relative;
+}
+
+.msg-reply-context {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    font-size: 11px;
+    color: #94a3b8;
+}
+
+.msg-reply-context-line {
+    width: 12px;
+    height: 1px;
+    background: #cbd5e1;
+}
+
+.msg-reply-context-text {
+    font-weight: 500;
+}
+
+.msg-reply-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.msg-reply-avatar {
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 1px solid rgba(20, 184, 166, 0.25);
+}
+
+.msg-reply-user-avatar {
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #14b8a6, #0d9488);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    color: #fff;
+}
+
+.msg-reply-admin {
+    font-size: 12px;
+    color: #0f172a;
+    font-weight: 700;
+}
+
+.msg-reply-user-label {
+    font-size: 12px;
+    color: #fff;
+    font-weight: 600;
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    padding: 2px 8px;
+    border-radius: 4px;
+}
+
+.msg-reply-time {
+    font-size: 11px;
+    color: #64748b;
+    flex: 1;
+}
+
+.msg-reply-text {
+    font-size: 13px;
+    color: #334155;
+    line-height: 1.6;
+    margin: 0 0 6px;
+    font-weight: 500;
+}
+
+.msg-reply-action-btn {
+    font-size: 11px;
+    color: #0f766e;
+    background: rgba(20, 184, 166, 0.1);
+    border: 1px solid rgba(20, 184, 166, 0.2);
+    cursor: pointer;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+    transition: all 0.2s;
+}
+
+.msg-reply-action-btn:hover {
+    color: #fff;
+    background: #14b8a6;
+    border-color: #14b8a6;
+}
+
+.msg-user-reply-area {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.msg-user-reply-input {
+    flex: 1;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid rgba(20, 184, 166, 0.25);
+    background: #fff;
+    color: #0f172a;
+    font-size: 12px;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.msg-user-reply-input::placeholder {
+    color: #94a3b8;
+}
+
+.msg-user-reply-input:focus {
+    border-color: #14b8a6;
+    box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.15);
+}
+
+.msg-user-reply-submit {
+    padding: 6px 14px;
+    border-radius: 6px;
+    border: none;
+    background: linear-gradient(135deg, #14b8a6, #0d9488);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+}
+
+.msg-user-reply-submit:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 2px 8px rgba(20, 184, 166, 0.35);
+}
+
+.msg-user-reply-submit:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+}
+
 .avatar-selector {
     display: flex;
     align-items: center;
@@ -607,8 +919,8 @@ onUnmounted(() => {
 
 .avatar-label {
     font-size: 12px;
-    color: #94a3b8;
-    font-weight: 500;
+    color: #475569;
+    font-weight: 600;
     white-space: nowrap;
 }
 
@@ -636,10 +948,10 @@ onUnmounted(() => {
 }
 
 .avatar-btn.active {
-    border-color: #6366f1;
+    border-color: #14b8a6;
     opacity: 1;
     transform: scale(1.15);
-    box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.3);
+    box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.25);
 }
 
 .avatar-btn img {
@@ -648,11 +960,12 @@ onUnmounted(() => {
     object-fit: cover;
 }
 
-/* ======== 输入区域 ======== */
 .msg-input-area {
     padding: 16px 24px 24px;
-    border-top: 1px solid rgba(255, 255, 255, 0.15);
-    background: rgba(0, 0, 0, 0.4);
+    border-top: 1px solid rgba(148, 163, 184, 0.2);
+    background: rgba(255, 255, 255, 0.72);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     flex-shrink: 0;
     position: relative;
     z-index: 1;
@@ -670,9 +983,9 @@ onUnmounted(() => {
     height: 36px;
     border-radius: 50%;
     overflow: hidden;
-    border: 2px solid rgba(255, 255, 255, 0.25);
+    border: 2px solid rgba(20, 184, 166, 0.3);
     flex-shrink: 0;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
 }
 
 .selected-avatar-preview img {
@@ -685,9 +998,9 @@ onUnmounted(() => {
     flex: 1;
     padding: 10px 14px;
     border-radius: 10px;
-    border: 2px solid rgba(255, 255, 255, 0.2);
-    background: rgba(0, 0, 0, 0.3);
-    color: #e2e8f0;
+    border: 2px solid rgba(20, 184, 166, 0.2);
+    background: #fff;
+    color: #0f172a;
     font-size: 14px;
     font-weight: 600;
     outline: none;
@@ -695,13 +1008,13 @@ onUnmounted(() => {
 }
 
 .msg-nick-input::placeholder {
-    color: #64748b;
+    color: #94a3b8;
 }
 
 .msg-nick-input:focus {
-    border-color: #38bdf8;
-    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2);
-    background: rgba(0, 0, 0, 0.5);
+    border-color: #14b8a6;
+    box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
+    background: #fff;
 }
 
 .msg-nick-input:disabled {
@@ -747,7 +1060,7 @@ onUnmounted(() => {
 .cooldown-text {
     font-size: 18px;
     font-weight: 800;
-    color: #f87171;
+    color: #dc2626;
     font-variant-numeric: tabular-nums;
     min-width: 24px;
     animation: cdPulse 1s ease-in-out infinite;
@@ -762,9 +1075,9 @@ onUnmounted(() => {
     width: 100%;
     padding: 12px 14px;
     border-radius: 10px;
-    border: 2px solid rgba(255, 255, 255, 0.2);
-    background: rgba(0, 0, 0, 0.3);
-    color: #e2e8f0;
+    border: 2px solid rgba(20, 184, 166, 0.2);
+    background: #fff;
+    color: #0f172a;
     font-size: 14px;
     font-weight: 500;
     outline: none;
@@ -775,13 +1088,13 @@ onUnmounted(() => {
 }
 
 .msg-text-input::placeholder {
-    color: #64748b;
+    color: #94a3b8;
 }
 
 .msg-text-input:focus {
-    border-color: #38bdf8;
-    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2);
-    background: rgba(0, 0, 0, 0.5);
+    border-color: #14b8a6;
+    box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
+    background: #fff;
 }
 
 .msg-text-input:disabled {
@@ -809,10 +1122,10 @@ onUnmounted(() => {
     font-size: 14px;
     font-weight: 700;
     color: #fff;
-    background: linear-gradient(135deg, #06b6d4 0%, #3b82f6 100%);
+    background: linear-gradient(135deg, #14b8a6 0%, #0d9488 100%);
     cursor: pointer;
     transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-    box-shadow: 0 4px 14px rgba(6, 182, 212, 0.3);
+    box-shadow: 0 4px 14px rgba(20, 184, 166, 0.3);
     display: flex;
     align-items: center;
     gap: 6px;
@@ -837,8 +1150,8 @@ onUnmounted(() => {
 
 .msg-send-btn:hover:not(:disabled) {
     transform: translateY(-2px);
-    box-shadow: 0 8px 22px rgba(6, 182, 212, 0.5);
-    background: linear-gradient(135deg, #0891b2 0%, #2563eb 100%);
+    box-shadow: 0 8px 22px rgba(20, 184, 166, 0.4);
+    background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%);
 }
 
 .msg-send-btn:active:not(:disabled) {
@@ -851,14 +1164,14 @@ onUnmounted(() => {
 }
 
 .msg-send-btn.cooldown-active {
-    background: linear-gradient(135deg, #475569 0%, #334155 100%);
-    box-shadow: 0 4px 14px rgba(71, 85, 105, 0.3);
+    background: linear-gradient(135deg, #94a3b8 0%, #64748b 100%);
+    box-shadow: 0 4px 14px rgba(100, 116, 139, 0.3);
     animation: timerPulse 1s ease-in-out infinite;
 }
 
 @keyframes timerPulse {
-    0%, 100% { box-shadow: 0 4px 14px rgba(71, 85, 105, 0.3); }
-    50% { box-shadow: 0 4px 20px rgba(71, 85, 105, 0.5); }
+    0%, 100% { box-shadow: 0 4px 14px rgba(100, 116, 139, 0.3); }
+    50% { box-shadow: 0 4px 20px rgba(100, 116, 139, 0.5); }
 }
 
 .btn-loading {
@@ -888,27 +1201,26 @@ onUnmounted(() => {
 
 .timer-track {
     fill: none;
-    stroke: rgba(255, 255, 255, 0.2);
+    stroke: rgba(255, 255, 255, 0.3);
     stroke-width: 2.5;
 }
 
 .timer-progress {
     fill: none;
-    stroke: #38bdf8;
+    stroke: #fff;
     stroke-width: 2.5;
     stroke-linecap: round;
     stroke-dasharray: 62.83;
     transition: stroke-dashoffset 0.3s linear;
 }
 
-/* ======== 更多头像按钮 ======== */
 .avatar-more-btn {
-    border: 2px dashed rgba(255,255,255,0.3) !important;
-    background: rgba(255,255,255,0.05) !important;
-    opacity: 0.7 !important;
+    border: 2px dashed rgba(20, 184, 166, 0.35) !important;
+    background: rgba(255, 255, 255, 0.6) !important;
+    opacity: 0.8 !important;
     font-size: 20px;
     font-weight: 300;
-    color: #94a3b8;
+    color: #64748b;
     display: flex !important;
     align-items: center;
     justify-content: center;
@@ -916,20 +1228,19 @@ onUnmounted(() => {
 
 .avatar-more-btn:hover {
     opacity: 1 !important;
-    border-color: #38bdf8 !important;
-    color: #38bdf8 !important;
-    background: rgba(56,189,248,0.1) !important;
+    border-color: #14b8a6 !important;
+    color: #14b8a6 !important;
+    background: rgba(20, 184, 166, 0.08) !important;
 }
 
 .avatar-more-btn span {
     line-height: 1;
 }
 
-/* ======== 头像选择弹窗 ======== */
 .picker-overlay {
     position: fixed;
     inset: 0;
-    background: rgba(10, 15, 37, 0.7);
+    background: rgba(10, 15, 37, 0.6);
     backdrop-filter: blur(8px);
     display: flex;
     align-items: center;
@@ -944,14 +1255,14 @@ onUnmounted(() => {
 }
 
 .picker-dialog {
-    background: #1e293b;
+    background: #f8fafc;
     border-radius: 20px;
     padding: 28px;
     width: 520px;
     max-width: 90vw;
     max-height: 80vh;
     overflow-y: auto;
-    box-shadow: 0 24px 64px rgba(0,0,0,0.5);
+    box-shadow: 0 24px 64px rgba(0,0,0,0.2);
     animation: dialogPopIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
@@ -966,13 +1277,13 @@ onUnmounted(() => {
     align-items: center;
     margin-bottom: 20px;
     padding-bottom: 12px;
-    border-bottom: 1px solid rgba(255,255,255,0.1);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.2);
 }
 
 .picker-header h3 {
     font-size: 18px;
     font-weight: 700;
-    color: #e2e8f0;
+    color: #0f172a;
     margin: 0;
 }
 
@@ -980,9 +1291,9 @@ onUnmounted(() => {
     width: 32px;
     height: 32px;
     border-radius: 50%;
-    border: 1px solid rgba(255,255,255,0.15);
-    background: transparent;
-    color: #94a3b8;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    background: #fff;
+    color: #64748b;
     font-size: 18px;
     cursor: pointer;
     display: flex;
@@ -992,7 +1303,7 @@ onUnmounted(() => {
 }
 
 .picker-close:hover {
-    background: rgba(239,68,68,0.6);
+    background: rgba(239,68,68,0.9);
     color: #fff;
     border-color: transparent;
 }
@@ -1010,22 +1321,22 @@ onUnmounted(() => {
     gap: 6px;
     padding: 12px 8px;
     border-radius: 12px;
-    border: 2px solid rgba(255,255,255,0.1);
-    background: rgba(255,255,255,0.04);
+    border: 2px solid rgba(20, 184, 166, 0.1);
+    background: #fff;
     cursor: pointer;
     transition: all 0.2s ease;
 }
 
 .picker-btn:hover {
-    border-color: #38bdf8;
-    background: rgba(56,189,248,0.1);
+    border-color: #14b8a6;
+    background: rgba(20, 184, 166, 0.06);
     transform: translateY(-2px);
 }
 
 .picker-btn.active {
-    border-color: #06b6d4;
-    background: rgba(6,182,212,0.2);
-    box-shadow: 0 0 0 2px rgba(6,182,212,0.3);
+    border-color: #14b8a6;
+    background: rgba(20, 184, 166, 0.1);
+    box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.2);
 }
 
 .picker-btn img {
@@ -1037,7 +1348,7 @@ onUnmounted(() => {
 
 .picker-name {
     font-size: 11px;
-    color: #94a3b8;
+    color: #475569;
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
@@ -1046,7 +1357,7 @@ onUnmounted(() => {
 }
 
 .picker-btn.active .picker-name {
-    color: #06b6d4;
+    color: #0f766e;
 }
 
 .picker-dialog::-webkit-scrollbar {
@@ -1054,7 +1365,7 @@ onUnmounted(() => {
 }
 
 .picker-dialog::-webkit-scrollbar-thumb {
-    background: rgba(99,102,241,0.3);
+    background: rgba(20, 184, 166, 0.35);
     border-radius: 2px;
 }
 </style>

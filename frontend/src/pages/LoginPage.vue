@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { login } from '@/utils/auth'
-import { createParticleBurst } from '@/utils/particleEffect'
+import { login } from '@/utils/helpers/auth'
+import { createParticleBurst } from '@/utils/helpers/particleEffect'
+import dimoenterImg from '@/assets/images/dimoenter.png'
 
 const router = useRouter()
 const username = ref('')
@@ -65,7 +66,7 @@ function goToFront() {
 
                 <form class="login-form" @submit.prevent="handleLogin">
                     <div class="input-field">
-                        <label class="field-label">管理账号</label>
+                        <label class="field-label" for="login-username">管理账号</label>
                         <div class="input-wrapper">
                             <svg class="input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
@@ -73,6 +74,8 @@ function goToFront() {
                             </svg>
                             <input
                                 v-model="username"
+                                id="login-username"
+                                name="username"
                                 type="text"
                                 placeholder="请输入管理账号"
                                 class="form-input"
@@ -82,7 +85,7 @@ function goToFront() {
                     </div>
 
                     <div class="input-field">
-                        <label class="field-label">管理密码</label>
+                        <label class="field-label" for="login-password">管理密码</label>
                         <div class="input-wrapper">
                             <svg class="input-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
@@ -90,6 +93,8 @@ function goToFront() {
                             </svg>
                             <input
                                 v-model="password"
+                                id="login-password"
+                                name="password"
                                 :type="showPassword ? 'text' : 'password'"
                                 placeholder="请输入管理密码"
                                 class="form-input"
@@ -139,7 +144,7 @@ function goToFront() {
 
         <div class="login-visual">
             <img
-                src="/images/others/dimoenter.png"
+                :src="dimoenterImg"
                 alt="洛克王国"
                 class="visual-image"
             />

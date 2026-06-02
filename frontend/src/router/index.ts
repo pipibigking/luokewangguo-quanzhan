@@ -1,12 +1,13 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
-import { isAuthenticated, verifyToken, logout } from '@/utils/auth'
-import HomePage from '@/pages/HomePage.vue'
+import { isAuthenticated, verifyToken, logout } from '@/utils/helpers/auth'
+import HomePage from '@/pages/home/HomePage.vue'
 import LoginPage from '@/pages/LoginPage.vue'
-import AdminLayout from '@/components/AdminLayout.vue'
-import PetManagePage from '@/pages/PetManagePage.vue'
-import AnnouncementManagePage from '@/pages/AnnouncementManagePage.vue'
-import AccountManagePage from '@/pages/AccountManagePage.vue'
-import MessageManagePage from '@/pages/MessageManagePage.vue'
+import AdminLayout from '@/components/layout/AdminLayout.vue'
+import PetManagePage from '@/pages/admin/PetManagePage.vue'
+import AnnouncementManagePage from '@/pages/admin/AnnouncementManagePage.vue'
+import AccountManagePage from '@/pages/admin/AccountManagePage.vue'
+import MessageManagePage from '@/pages/admin/MessageManagePage.vue'
+import InterfaceManagePage from '@/pages/admin/InterfaceManagePage.vue'
 
 const router = createRouter({
     history: createWebHashHistory(),
@@ -45,6 +46,11 @@ const router = createRouter({
                     path: 'messages',
                     name: 'admin-messages',
                     component: MessageManagePage
+                },
+                {
+                    path: 'interface',
+                    name: 'admin-interface',
+                    component: InterfaceManagePage
                 }
             ]
         }

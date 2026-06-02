@@ -13,7 +13,9 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: 'http://localhost:8004',
-        changeOrigin: true
+        changeOrigin: true,
+        timeout: 60000,
+        proxyTimeout: 60000
       },
       '/images': {
         target: 'http://localhost:8004',

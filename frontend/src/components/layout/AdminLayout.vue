@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { logout } from '@/utils/auth'
+import { logout } from '@/utils/helpers/auth'
 import { getUnreadCount } from '@/api'
 
 const route = useRoute()
@@ -19,11 +19,13 @@ const menuItems: MenuItem[] = [
     { name: '草稿箱', path: '/admin/pets', icon: '', query: { draft: '1' } },
     { name: '留言管理', path: '/admin/messages', icon: '' },
     { name: '公告管理', path: '/admin/announcement', icon: '' },
-    { name: '账号管理', path: '/admin/accounts', icon: '' }
+    { name: '账号管理', path: '/admin/accounts', icon: '' },
+    { name: '界面管理', path: '/admin/interface', icon: '' }
 ]
 
 const unreadCount = ref(0)
 let pollTimer: number | null = null
+const sidebarOpen = ref(false)
 
 async function fetchUnreadCount() {
     try {
@@ -58,6 +60,7 @@ function navigateTo(item: MenuItem) {
     } else {
         router.push(item.path)
     }
+    sidebarOpen.value = false
 }
 
 function isActive(item: MenuItem): boolean {
@@ -79,11 +82,16 @@ function handleLogout() {
     logout()
     router.push('/login')
 }
+
+function toggleSidebar() {
+    sidebarOpen.value = !sidebarOpen.value
+}
 </script>
 
 <template>
     <div class="admin-layout">
-        <aside class="sidebar">
+        <div class="sidebar-overlay" :class="{ visible: sidebarOpen }" @click="sidebarOpen = false"></div>
+        <aside class="sidebar" :class="{ open: sidebarOpen }">
             <div class="sidebar-logo">
                 <h1 class="logo-text">系统管理后台</h1>
             </div>
@@ -115,6 +123,12 @@ function handleLogout() {
         </aside>
 
         <main class="main-area">
+            <div class="main-topbar">
+                <button class="hamburger-btn" @click="toggleSidebar">
+                    <span class="hamburger-line" :class="{ open: sidebarOpen }"></span>
+                </button>
+                <span class="topbar-title">{{ menuItems.find(m => isActive(m))?.name || '管理后台' }}</span>
+            </div>
             <div class="main-content">
                 <router-view />
             </div>
@@ -127,6 +141,7 @@ function handleLogout() {
     display: flex;
     height: 100vh;
     overflow: hidden;
+    --sidebar-width: 220px;
 }
 
 /* ======== 侧边栏 ======== */
@@ -352,6 +367,19 @@ function handleLogout() {
     height: 100%;
 }
 
+/* 界面管理 - 绿色 */
+.nav-item:nth-child(6):hover,
+.nav-item:nth-child(6).active {
+    background: rgba(16, 185, 129, 0.25);
+    box-shadow: 0 4px 16px rgba(16, 185, 129, 0.35);
+}
+.nav-item:nth-child(6)::after {
+    background: linear-gradient(135deg, #34d399 0%, #10b981 100%);
+}
+.nav-item:nth-child(6).active::after {
+    height: 100%;
+}
+
 .nav-item.active .nav-icon {
     transform: scale(1.15);
 }
@@ -458,5 +486,143 @@ function handleLogout() {
     position: relative;
     z-index: 1;
     min-height: 100%;
+}
+
+/* ======== 顶部栏（移动端） ======== */
+.main-topbar {
+    display: none;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    background: #1e293b;
+    border-bottom: 1px solid rgba(99, 102, 241, 0.2);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+}
+
+.hamburger-btn {
+    width: 36px;
+    height: 36px;
+    border: none;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.06);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.2s ease;
+}
+
+.hamburger-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.hamburger-line {
+    display: block;
+    width: 20px;
+    height: 2px;
+    background: #fff;
+    border-radius: 1px;
+    position: relative;
+    transition: background 0.3s ease;
+}
+
+.hamburger-line::before,
+.hamburger-line::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    width: 100%;
+    height: 2px;
+    background: #fff;
+    border-radius: 1px;
+    transition: all 0.3s ease;
+}
+
+.hamburger-line::before {
+    top: -7px;
+}
+
+.hamburger-line::after {
+    top: 7px;
+}
+
+.hamburger-line.open {
+    background: transparent;
+}
+
+.hamburger-line.open::before {
+    top: 0;
+    transform: rotate(45deg);
+}
+
+.hamburger-line.open::after {
+    top: 0;
+    transform: rotate(-45deg);
+}
+
+.topbar-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #fff;
+    letter-spacing: 0.5px;
+}
+
+/* ======== 移动端遮罩层 ======== */
+.sidebar-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: 99;
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    pointer-events: none;
+}
+
+.sidebar-overlay.visible {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* ======== 响应式适配 ======== */
+@media (max-width: 768px) {
+    .admin-layout {
+        --sidebar-width: 0px;
+    }
+
+    .sidebar {
+        position: fixed;
+        top: 0;
+        left: -220px;
+        height: 100vh;
+        transition: left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        z-index: 100;
+    }
+
+    .sidebar.open {
+        left: 0;
+    }
+
+    .sidebar-overlay,
+    .main-topbar {
+        display: flex;
+    }
+
+    .main-content {
+        padding: 20px 16px;
+    }
+
+    .main-area::before {
+        width: 300px;
+        height: 300px;
+    }
+}
+
+@media (max-width: 480px) {
+    .main-content {
+        padding: 16px 12px;
+    }
 }
 </style>

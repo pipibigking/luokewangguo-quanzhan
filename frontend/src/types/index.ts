@@ -31,5 +31,18 @@ export interface Message {
   content: string
   avatar_index: number
   is_read: boolean
+  has_reply: boolean
+  reply_count: number
+  created_at: string
+}
+
+export interface MessageReply {
+  id: number
+  message_id: number
+  parent_reply_id: number
+  content: string
+  admin_user: string
+  nickname: string
+  avatar_url: string
   created_at: string
 }

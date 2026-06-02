@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
-import { getAnnouncement } from '@/api'
+import { getAnnouncement, getSiteConfig, getCachedSiteConfig } from '@/api'
 import type { Announcement } from '@/types'
 
 const announcement = ref<Announcement | null>(null)
 const expanded = ref(false)
 const needExpand = ref(false)
+const cachedConfig = getCachedSiteConfig()
+const bgImage = ref(cachedConfig?.['bg_announcement_bar'] || '')
+const bgScale = ref(parseInt(cachedConfig?.['bg_announcement_bar_scale'] || '100'))
+const bgPosX = ref(parseInt(cachedConfig?.['bg_announcement_bar_pos_x'] || '50'))
+const bgPosY = ref(parseInt(cachedConfig?.['bg_announcement_bar_pos_y'] || '50'))
 
 const displayContent = computed(() => {
     if (!announcement.value?.content) return ''
@@ -15,6 +20,23 @@ const displayContent = computed(() => {
 function toggleExpand() {
     expanded.value = !expanded.value
 }
+
+const REF_WIDTH = 900
+const REF_HEIGHT = 120
+
+const barBgWrapperStyle = computed(() => {
+    const scale = bgScale.value / 100
+    const posX = bgPosX.value
+    const posY = bgPosY.value
+    const wrapperWidth = REF_WIDTH * scale
+    const wrapperHeight = REF_HEIGHT * scale
+    return {
+        width: `${wrapperWidth}px`,
+        height: `${wrapperHeight}px`,
+        left: `calc(50% - ${wrapperWidth * posX / 100}px)`,
+        top: `calc(50% - ${wrapperHeight * posY / 100}px)`
+    }
+})
 
 onMounted(async () => {
     try {
@@ -28,12 +50,29 @@ onMounted(async () => {
     } catch (err) {
         console.error('加载公告失败:', err)
     }
+    try {
+        const config = await getSiteConfig()
+        bgImage.value = config['bg_announcement_bar'] || '/images/bg/机械方方青色星星.jpg'
+        bgScale.value = parseInt(config['bg_announcement_bar_scale'] || '100')
+        bgPosX.value = parseInt(config['bg_announcement_bar_pos_x'] || '50')
+        bgPosY.value = parseInt(config['bg_announcement_bar_pos_y'] || '50')
+    } catch (err) {
+        console.error('加载公告栏背景配置失败:', err)
+        if (!bgImage.value) {
+            bgImage.value = '/images/bg/机械方方青色星星.jpg'
+        }
+    }
 })
 </script>
 
 <template>
     <div v-if="announcement" class="announcement-bar" :class="{ 'is-expanded': expanded }">
-        <div class="bar-bg"></div>
+        <div class="bar-bg-wrapper">
+            <div v-if="bgImage" class="bar-bg-inner" :style="barBgWrapperStyle">
+                <img :src="bgImage" class="bar-bg-img" alt="公告栏背景" />
+            </div>
+            <div class="bar-bg-overlay"></div>
+        </div>
         <div class="bar-grid"></div>
         <div class="bar-glow"></div>
 
@@ -112,15 +151,24 @@ onMounted(async () => {
     }
 }
 
-.bar-bg {
+.bar-bg-wrapper {
     position: absolute;
     inset: 0;
-    background: url('/images/bg/机械方方青色星星.jpg') center center / cover no-repeat;
+    overflow: hidden;
     z-index: -2;
 }
 
-.bar-bg::after {
-    content: '';
+.bar-bg-inner {
+    position: absolute;
+}
+
+.bar-bg-img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.bar-bg-overlay {
     position: absolute;
     inset: 0;
     background: linear-gradient(135deg,
@@ -128,6 +176,7 @@ onMounted(async () => {
         rgba(8, 145, 178, 0.25) 50%,
         rgba(8, 30, 50, 0.85) 100%
     );
+    z-index: 1;
 }
 
 .bar-grid {
@@ -335,5 +384,75 @@ onMounted(async () => {
 .toggle-icon {
     width: 16px;
     height: 16px;
+}
+
+@media (max-width: 768px) {
+    .announcement-bar {
+        padding: 16px 18px;
+        margin: 0 12px 24px 12px;
+        border-radius: 10px;
+    }
+
+    .bar-header {
+        gap: 8px;
+    }
+
+    .bar-label {
+        font-size: 14px;
+    }
+
+    .bar-badge {
+        font-size: 9px;
+        padding: 2px 8px;
+    }
+
+    .bar-body {
+        margin-top: 12px;
+        padding-top: 12px;
+    }
+
+    .bar-text {
+        font-size: 13px;
+        line-height: 1.7;
+    }
+
+    .bar-toggle {
+        padding: 5px 12px;
+        font-size: 12px;
+    }
+
+    .bar-icon-box {
+        width: 32px;
+        height: 32px;
+    }
+
+    .bar-icon-svg {
+        width: 16px;
+        height: 16px;
+    }
+
+    .bar-dot {
+        display: none;
+    }
+}
+
+@media (max-width: 480px) {
+    .announcement-bar {
+        padding: 12px 14px;
+        margin: 0 8px 20px 8px;
+    }
+
+    .bar-text {
+        font-size: 12px;
+    }
+
+    .bar-toggle {
+        padding: 4px 10px;
+        font-size: 11px;
+    }
+
+    .bar-header {
+        gap: 6px;
+    }
 }
 </style>

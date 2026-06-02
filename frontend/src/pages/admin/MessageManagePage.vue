@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { getMessages, markMessageRead, markAllMessagesRead, deleteMessage, getUnreadCount, getMessageAvatars, uploadMessageAvatar, deleteMessageAvatar } from '@/api'
-import type { Message } from '@/types'
+import { getMessages, markMessageRead, markAllMessagesRead, deleteMessage, getUnreadCount, getMessageAvatars, uploadMessageAvatar, deleteMessageAvatar, getMessageReplies, createMessageReply, deleteMessageReply } from '@/api'
+import type { Message, MessageReply } from '@/types'
 import type { AvatarItem } from '@/api'
-import { createParticleBurst } from '@/utils/particleEffect'
+import { createParticleBurst } from '@/utils/helpers/particleEffect'
 
 const messages = ref<Message[]>([])
 const loading = ref(true)
@@ -206,13 +206,110 @@ function closePreview() {
 
 function formatTime(dateStr: string): string {
     if (!dateStr) return ''
-    const d = new Date(dateStr)
+    const d = new Date(dateStr + 'Z')
     if (isNaN(d.getTime())) return ''
     const pad = (n: number) => n.toString().padStart(2, '0')
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
 const unreadMessages = ref(0)
+
+const replyInput = ref('')
+const replyingTo = ref<number | null>(null)
+const repliesMap = ref<Record<number, MessageReply[]>>({})
+const expandedReplies = ref<Set<number>>(new Set())
+const loadingReplies = ref<Set<number>>(new Set())
+const selectedReplyAvatar = ref(0)
+
+function openReplyInput(msgId: number) {
+    replyingTo.value = msgId
+    replyInput.value = ''
+    selectedReplyAvatar.value = 0
+}
+
+function cancelReply() {
+    replyingTo.value = null
+    replyInput.value = ''
+}
+
+async function toggleReplies(msgId: number) {
+    if (expandedReplies.value.has(msgId)) {
+        expandedReplies.value.delete(msgId)
+        expandedReplies.value = new Set(expandedReplies.value)
+        return
+    }
+    expandedReplies.value = new Set(expandedReplies.value).add(msgId)
+    if (!repliesMap.value[msgId]) {
+        await loadReplies(msgId)
+    }
+}
+
+async function loadReplies(msgId: number) {
+    if (loadingReplies.value.has(msgId)) return
+    loadingReplies.value = new Set(loadingReplies.value).add(msgId)
+    try {
+        repliesMap.value[msgId] = await getMessageReplies(msgId)
+    } catch {
+        showToast('加载回复失败', 'error')
+    } finally {
+        loadingReplies.value.delete(msgId)
+        loadingReplies.value = new Set(loadingReplies.value)
+    }
+}
+
+async function submitReply(msgId: number) {
+    const content = replyInput.value.trim()
+    if (!content) return
+    try {
+        const avatarUrl = allAvatars.value[selectedReplyAvatar.value]?.url || AVATAR_FALLBACK_LIST[0].url
+        const reply = await createMessageReply(msgId, content, '', avatarUrl)
+        if (!repliesMap.value[msgId]) {
+            repliesMap.value[msgId] = []
+        }
+        repliesMap.value[msgId] = [...repliesMap.value[msgId], reply]
+        replyInput.value = ''
+        replyingTo.value = null
+        const msg = messages.value.find(m => m.id === msgId)
+        if (msg) {
+            msg.has_reply = true
+            msg.reply_count = (msg.reply_count || 0) + 1
+        }
+        if (!expandedReplies.value.has(msgId)) {
+            expandedReplies.value = new Set(expandedReplies.value).add(msgId)
+        }
+        showToast('回复成功', 'success')
+    } catch {
+        showToast('回复失败', 'error')
+    }
+}
+
+async function removeReply(replyId: number, msgId: number) {
+    try {
+        await deleteMessageReply(replyId)
+        if (repliesMap.value[msgId]) {
+            repliesMap.value[msgId] = repliesMap.value[msgId].filter(r => r.id !== replyId)
+            repliesMap.value = { ...repliesMap.value }
+        }
+        const msg = messages.value.find(m => m.id === msgId)
+        if (msg) {
+            msg.reply_count = Math.max(0, (msg.reply_count || 1) - 1)
+            if (msg.reply_count === 0) {
+                msg.has_reply = false
+            }
+        }
+        showToast('回复已删除', 'success')
+    } catch {
+        showToast('删除回复失败', 'error')
+    }
+}
+
+function formatReplyTime(dateStr: string): string {
+    if (!dateStr) return ''
+    const d = new Date(dateStr + 'Z')
+    if (isNaN(d.getTime())) return ''
+    const pad = (n: number) => n.toString().padStart(2, '0')
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
 
 onMounted(async () => {
     await Promise.all([loadMessages(), loadAvatars()])
@@ -269,7 +366,60 @@ onMounted(async () => {
                             <span class="status-tag" :class="msg.is_read ? 'read' : 'unread-status'">
                                 {{ msg.is_read ? '已读' : '未读' }}
                             </span>
-                            <button class="btn-delete-msg" @click.stop="confirmDelete(msg)" title="删除留言">🗑️</button>
+                            <div class="footer-actions">
+                                <button v-if="msg.has_reply" class="btn-toggle-replies" @click.stop="toggleReplies(msg.id)">
+                                    {{ expandedReplies.has(msg.id) ? '收起回复' : '查看回复' }} ({{ msg.reply_count }})
+                                </button>
+                                <button class="btn-reply-msg" @click.stop="openReplyInput(msg.id)" title="回复">回复</button>
+                                <button class="btn-delete-msg" @click.stop="confirmDelete(msg)" title="删除留言">🗑️</button>
+                            </div>
+                        </div>
+                        <div v-if="expandedReplies.has(msg.id)" class="replies-section">
+                            <div v-if="loadingReplies.has(msg.id)" class="replies-loading">加载中...</div>
+                            <template v-else>
+                                <div v-if="repliesMap[msg.id]?.length" class="reply-list">
+                                    <div v-for="reply in repliesMap[msg.id]" :key="reply.id" class="reply-item" :class="{ 'user-reply': reply.nickname }">
+                                        <div class="reply-header">
+                                            <div class="reply-badge-wrapper">
+                                                <img v-if="reply.nickname && reply.avatar_url" :src="reply.avatar_url" class="reply-badge-avatar" alt="头像">
+                                                <span v-if="reply.nickname" class="reply-badge user">{{ reply.nickname }}</span>
+                                                <span v-else class="reply-badge admin">管理员回复</span>
+                                            </div>
+                                            <span class="reply-time">{{ formatReplyTime(reply.created_at) }}</span>
+                                            <button class="btn-delete-reply" @click.stop="removeReply(reply.id, msg.id)" title="删除回复">×</button>
+                                        </div>
+                                        <p class="reply-content">{{ reply.content }}</p>
+                                    </div>
+                                </div>
+                                <div v-else class="replies-empty">暂无回复</div>
+                            </template>
+                        </div>
+                        <div v-if="replyingTo === msg.id" class="reply-input-area">
+                            <div class="reply-target-info">
+                                <span class="reply-target-label">回复对象：</span>
+                                <img :src="getAvatarSrc(msg)" class="reply-target-avatar" :alt="msg.nickname || '用户'">
+                                <span class="reply-target-name">{{ msg.nickname || '匿名用户' }}</span>
+                            </div>
+                            <div class="reply-avatar-select">
+                                <span class="reply-avatar-label">选择头像：</span>
+                                <div class="reply-avatar-options">
+                                    <button
+                                        v-for="(avatar, index) in allAvatars.slice(0, 6)"
+                                        :key="index"
+                                        class="reply-avatar-btn"
+                                        :class="{ active: selectedReplyAvatar === index }"
+                                        @click="selectedReplyAvatar = index"
+                                        :title="avatar.name"
+                                    >
+                                        <img :src="avatar.url" :alt="avatar.name">
+                                    </button>
+                                </div>
+                            </div>
+                            <textarea v-model="replyInput" class="reply-textarea" placeholder="输入回复内容..." rows="2" @keydown.enter.ctrl="submitReply(msg.id)"></textarea>
+                            <div class="reply-input-actions">
+                                <button class="btn-cancel-reply" @click.stop="cancelReply">取消</button>
+                                <button class="btn-submit-reply" @click.stop="submitReply(msg.id)">发送回复</button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -337,7 +487,7 @@ onMounted(async () => {
     content: '';
     position: fixed;
     top: 0;
-    left: 220px;
+    left: var(--sidebar-width, 220px);
     right: 0;
     bottom: 0;
     background: url('/images/bg/抹茶布丁绿色爱心.png') center center / cover no-repeat;
@@ -348,10 +498,10 @@ onMounted(async () => {
     content: '';
     position: fixed;
     top: 0;
-    left: 220px;
+    left: var(--sidebar-width, 220px);
     right: 0;
     bottom: 0;
-    background: rgba(241, 245, 249, 0.5);
+    background: rgba(241, 245, 249, 0.25);
     z-index: -1;
 }
 
@@ -717,8 +867,8 @@ onMounted(async () => {
 }
 
 .message-card:hover {
-    border-color: #6366f1;
-    box-shadow: 0 6px 24px rgba(99,102,241,0.12);
+    border-color: #4CAF50;
+    box-shadow: 0 6px 24px rgba(76,175,80,0.15);
     transform: translateY(-2px);
 }
 
@@ -829,6 +979,309 @@ onMounted(async () => {
     background: rgba(239,68,68,0.12);
     box-shadow: 0 4px 12px rgba(239,68,68,0.25);
     transform: scale(1.1);
+}
+
+.footer-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.btn-toggle-replies {
+    padding: 4px 12px;
+    border-radius: 6px;
+    border: 1px solid #3b82f6;
+    background: rgba(59,130,246,0.1);
+    color: #3b82f6;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.btn-toggle-replies:hover {
+    background: rgba(59,130,246,0.2);
+}
+
+.btn-reply-msg {
+    padding: 4px 12px;
+    border-radius: 6px;
+    border: 1px solid #14b8a6;
+    background: rgba(20,184,166,0.1);
+    color: #0f766e;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.btn-reply-msg:hover {
+    background: rgba(20,184,166,0.2);
+    transform: scale(1.04);
+}
+
+.replies-section {
+    margin-top: 12px;
+    padding: 12px;
+    border-radius: 8px;
+    background: rgba(255,255,255,0.75);
+    border: 1px solid rgba(20,184,166,0.2);
+}
+
+.replies-loading {
+    text-align: center;
+    color: #0f766e;
+    font-size: 13px;
+    padding: 8px;
+}
+
+.reply-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.reply-item {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(255,255,255,0.9);
+    border: 1px solid rgba(20,184,166,0.15);
+}
+
+.reply-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.reply-badge-wrapper {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.reply-badge-avatar {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 1px solid rgba(20, 184, 166, 0.25);
+}
+
+.reply-badge {
+    font-size: 12px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+}
+
+.reply-badge.admin {
+    background: linear-gradient(135deg, #14b8a6, #0d9488);
+    color: #fff;
+}
+
+.reply-badge.user {
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    color: #fff;
+}
+
+.reply-item.user-reply {
+    background: rgba(255, 251, 235, 0.9);
+    border-color: rgba(245, 158, 11, 0.2);
+}
+
+.reply-time {
+    font-size: 12px;
+    color: #64748b;
+    flex: 1;
+}
+
+.btn-delete-reply {
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    border: none;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+}
+
+.btn-delete-reply:hover {
+    background: rgba(239,68,68,0.15);
+    color: #ef4444;
+}
+
+.reply-content {
+    font-size: 14px;
+    color: #0f172a;
+    line-height: 1.6;
+    margin: 0;
+    font-weight: 500;
+}
+
+.replies-empty {
+    text-align: center;
+    color: #64748b;
+    font-size: 13px;
+    padding: 8px;
+}
+
+.reply-input-area {
+    margin-top: 12px;
+    padding: 12px;
+    border-radius: 8px;
+    background: rgba(255,255,255,0.8);
+    border: 1px solid rgba(20,184,166,0.25);
+}
+
+.reply-target-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+    font-size: 13px;
+}
+
+.reply-target-label {
+    color: #64748b;
+    font-weight: 600;
+}
+
+.reply-target-avatar {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 1px solid #e2e8f0;
+}
+
+.reply-target-name {
+    color: #0f172a;
+    font-weight: 700;
+}
+
+.reply-avatar-select {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.reply-avatar-label {
+    font-size: 12px;
+    color: #64748b;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.reply-avatar-options {
+    display: flex;
+    gap: 6px;
+}
+
+.reply-avatar-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    background: transparent;
+    cursor: pointer;
+    padding: 0;
+    overflow: hidden;
+    transition: all 0.2s ease;
+    opacity: 0.6;
+}
+
+.reply-avatar-btn:hover {
+    opacity: 0.9;
+    transform: scale(1.1);
+}
+
+.reply-avatar-btn.active {
+    border-color: #14b8a6;
+    opacity: 1;
+    transform: scale(1.15);
+    box-shadow: 0 0 0 2px rgba(20,184,166,0.3);
+}
+
+.reply-avatar-btn img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.reply-textarea {
+    width: 100%;
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: 1px solid rgba(20,184,166,0.3);
+    background: #fff;
+    color: #0f172a;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.7;
+    resize: vertical;
+    outline: none;
+    transition: border-color 0.2s, background 0.2s;
+    font-family: inherit;
+}
+
+.reply-textarea::placeholder {
+    color: #94a3b8;
+}
+
+.reply-textarea:focus {
+    border-color: #14b8a6;
+    background: #fff;
+    box-shadow: 0 0 0 3px rgba(20,184,166,0.15);
+}
+
+.reply-input-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-top: 8px;
+}
+
+.btn-cancel-reply {
+    padding: 6px 16px;
+    border-radius: 6px;
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    color: #64748b;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.btn-cancel-reply:hover {
+    background: #f1f5f9;
+    color: #475569;
+    border-color: #94a3b8;
+}
+
+.btn-submit-reply {
+    padding: 6px 16px;
+    border-radius: 6px;
+    border: none;
+    background: linear-gradient(135deg, #14b8a6, #0d9488);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.btn-submit-reply:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 16px rgba(20,184,166,0.35);
 }
 
 .confirm-overlay {

@@ -2,7 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { getAnnouncement, updateAnnouncement, getSiteConfig, updateSiteConfig } from '@/api'
 import type { Announcement } from '@/types'
-import { createParticleBurst } from '@/utils/particleEffect'
+import { createParticleBurst } from '@/utils/helpers/particleEffect'
 
 const content = ref('')
 const loading = ref(true)
@@ -286,7 +286,7 @@ onMounted(() => {
     content: '';
     position: fixed;
     top: 0;
-    left: 220px;
+    left: var(--sidebar-width, 220px);
     right: 0;
     bottom: 0;
     background: url('/images/bg/独角兽音符粉色.png') center center / cover no-repeat;
@@ -297,7 +297,7 @@ onMounted(() => {
     content: '';
     position: fixed;
     top: 0;
-    left: 220px;
+    left: var(--sidebar-width, 220px);
     right: 0;
     bottom: 0;
     background: rgba(241, 245, 249, 0.5);

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { getAccounts, addAccount, updateAccount, deleteAccount, getCurrentAdmin, type AdminAccount } from '@/utils/auth'
-import { createParticleBurst } from '@/utils/particleEffect'
+import { getAccounts, addAccount, updateAccount, deleteAccount, getCurrentAdmin, type AdminAccount } from '@/utils/helpers/auth'
+import { createParticleBurst } from '@/utils/helpers/particleEffect'
 
 const accounts = ref<AdminAccount[]>([])
 const showAddModal = ref(false)
@@ -15,8 +15,6 @@ const newAccount = ref({ username: '', password: '' })
 const editingAccount = ref<AdminAccount | null>(null)
 const editingPassword = ref('')
 const deletingUsername = ref('')
-const showAddPwd = ref(false)
-const showEditPwd = ref(false)
 
 function showToast(msg: string, type: 'success' | 'error' = 'success') {
     toastMsg.value = msg
@@ -41,7 +39,6 @@ function handleAddAccountClick(e: MouseEvent) {
 
 function closeAddModal() {
     showAddModal.value = false
-    showAddPwd.value = false
 }
 
 async function handleAdd() {
@@ -57,7 +54,7 @@ async function handleAdd() {
         showToast('密码长度至少4位', 'error')
         return
     }
-    
+
     try {
         await addAccount(newAccount.value.username.trim(), newAccount.value.password.trim())
         showToast('账号添加成功', 'success')
@@ -77,7 +74,6 @@ function openEditModal(account: AdminAccount) {
 function closeEditModal() {
     showEditModal.value = false
     editingAccount.value = null
-    showEditPwd.value = false
 }
 
 async function handleUpdate() {
@@ -90,7 +86,7 @@ async function handleUpdate() {
         showToast('密码长度至少4位', 'error')
         return
     }
-    
+
     const success = await updateAccount(editingAccount.value.username, editingPassword.value.trim())
     if (success) {
         showToast('密码更新成功', 'success')
@@ -113,14 +109,14 @@ function closeDeleteConfirm() {
 
 async function handleDelete() {
     if (!deletingUsername.value) return
-    
+
     const currentAdmin = getCurrentAdmin()
     if (deletingUsername.value === currentAdmin) {
         showToast('不能删除当前登录的账号', 'error')
         closeDeleteConfirm()
         return
     }
-    
+
     try {
         const success = await deleteAccount(deletingUsername.value)
         if (success) {
@@ -171,7 +167,7 @@ onMounted(() => {
                             <span class="username-text">{{ account.username }}</span>
                         </td>
                         <td class="col-password">
-                            <span class="password-mask">••••••••</span>
+                            <span class="password-text">••••••••</span>
                         </td>
                         <td class="col-status">
                             <span v-if="account.username === getCurrentAdmin()" class="status-tag current-user">
@@ -183,8 +179,8 @@ onMounted(() => {
                             <button class="btn-action btn-edit" title="修改密码" @click="openEditModal(account)">
                                 🔑
                             </button>
-                            <button 
-                                class="btn-action btn-delete" 
+                            <button
+                                class="btn-action btn-delete"
                                 :disabled="account.username === getCurrentAdmin()"
                                 :title="account.username === getCurrentAdmin() ? '不能删除当前账号' : '删除账号'"
                                 @click="confirmDelete(account.username)"
@@ -215,20 +211,14 @@ onMounted(() => {
                         />
                     </div>
                     <div class="form-group">
-                            <label class="form-label">登录密码</label>
-                            <div class="pwd-input-wrap">
-                                <input
-                                    v-model="newAccount.password"
-                                    :type="showAddPwd ? 'text' : 'password'"
-                                    placeholder="请输入登录密码（至少4位）"
-                                    class="form-input"
-                                />
-                                <button type="button" class="pwd-toggle" @click="showAddPwd = !showAddPwd" :title="showAddPwd ? '隐藏密码' : '显示密码'">
-                                    <svg v-if="showAddPwd" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
-                                    <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                                </button>
-                            </div>
-                        </div>
+                        <label class="form-label">登录密码</label>
+                        <input
+                            v-model="newAccount.password"
+                            type="password"
+                            placeholder="请输入登录密码（至少4位）"
+                            class="form-input"
+                        />
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button class="btn-cancel" @click="closeAddModal">取消</button>
@@ -247,20 +237,14 @@ onMounted(() => {
                 <div class="modal-body">
                     <p class="edit-hint">正在修改账号：<strong>{{ editingAccount.username }}</strong></p>
                     <div class="form-group">
-                            <label class="form-label">新密码</label>
-                            <div class="pwd-input-wrap">
-                                <input
-                                    v-model="editingPassword"
-                                    :type="showEditPwd ? 'text' : 'password'"
-                                    placeholder="请输入新密码（至少4位）"
-                                    class="form-input"
-                                />
-                                <button type="button" class="pwd-toggle" @click="showEditPwd = !showEditPwd" :title="showEditPwd ? '隐藏密码' : '显示密码'">
-                                    <svg v-if="showEditPwd" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
-                                    <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                                </button>
-                            </div>
-                        </div>
+                        <label class="form-label">新密码</label>
+                        <input
+                            v-model="editingPassword"
+                            type="password"
+                            placeholder="请输入新密码（至少4位）"
+                            class="form-input"
+                        />
+                    </div>
                 </div>
                 <div class="modal-footer">
                     <button class="btn-cancel" @click="closeEditModal">取消</button>
@@ -303,7 +287,7 @@ onMounted(() => {
     content: '';
     position: fixed;
     top: 0;
-    left: 220px;
+    left: var(--sidebar-width, 220px);
     right: 0;
     bottom: 0;
     background: url('/images/bg/小狮鹫蓝色云朵.png') center center / cover no-repeat;
@@ -314,7 +298,7 @@ onMounted(() => {
     content: '';
     position: fixed;
     top: 0;
-    left: 220px;
+    left: var(--sidebar-width, 220px);
     right: 0;
     bottom: 0;
     background: rgba(241, 245, 249, 0.75);
@@ -438,7 +422,7 @@ onMounted(() => {
     color: #1e293b;
 }
 
-.password-mask {
+.password-text {
     font-size: 16px;
     color: #94a3b8;
     letter-spacing: 2px;
@@ -750,37 +734,5 @@ onMounted(() => {
         opacity: 1;
         transform: translateX(-50%) translateY(0) scale(1);
     }
-}
-
-.pwd-input-wrap {
-    position: relative;
-    display: flex;
-    align-items: center;
-}
-
-.pwd-input-wrap .form-input {
-    padding-right: 44px;
-}
-
-.pwd-toggle {
-    position: absolute;
-    right: 8px;
-    top: 50%;
-    transform: translateY(-50%);
-    background: none;
-    border: none;
-    cursor: pointer;
-    padding: 4px;
-    color: #94a3b8;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: color 0.2s;
-    border-radius: 4px;
-}
-
-.pwd-toggle:hover {
-    color: #6366f1;
-    background: rgba(99, 102, 241, 0.08);
 }
 </style>

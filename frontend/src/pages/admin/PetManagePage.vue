@@ -3,8 +3,8 @@ import { ref, reactive, onMounted, watch, computed, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getPets, getGroups, createPet, updatePet, deletePet, togglePetActive, batchActivatePets, batchDeactivatePets, renameGroup, batchUpdateSortOrder, uploadImage } from '@/api'
 import type { Pet } from '@/types'
-import { getGroupColor as getGroupColorUtil, saveGroupColor, initGroupColors } from '@/utils/groupColors'
-import { getAttributeIconPath } from '@/utils/attributeIcons'
+import { getGroupColor as getGroupColorUtil, saveGroupColor, initGroupColors } from '@/utils/constants/groupColors'
+import { getAttributeIconPath } from '@/utils/constants/attributeIcons'
 
 const route = useRoute()
 const router = useRouter()
@@ -81,6 +81,7 @@ const editingPriceValue = ref('')
 // 图片上传相关
 const uploading = ref(false)
 const uploadProgress = ref('')
+const isDragOver = ref(false)
 
 // ═════════════════════════════════════════════════
 //  拖拽排序 — 参照 animejs Draggable + Spring 物理
@@ -505,20 +506,20 @@ function closeFormModal() {
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024
 
-async function handleFileSelect(e: Event) {
-    const input = e.target as HTMLInputElement
-    const file = input.files?.[0]
-    if (!file) return
+function extractNameFromFile(file: File): string {
+    const name = file.name
+    const lastDotIndex = name.lastIndexOf('.')
+    return lastDotIndex > 0 ? name.slice(0, lastDotIndex) : name
+}
 
+async function processFileUpload(file: File) {
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
         showToast('仅支持 JPG、PNG、GIF、WebP 格式', 'error')
-        input.value = ''
         return
     }
 
     if (file.size > MAX_IMAGE_SIZE) {
         showToast('图片大小不能超过 5MB', 'error')
-        input.value = ''
         return
     }
 
@@ -527,6 +528,9 @@ async function handleFileSelect(e: Event) {
     try {
         const result = await uploadImage(file)
         formData.image_url = result.url
+        if (!formData.name.trim()) {
+            formData.name = extractNameFromFile(file)
+        }
         uploadProgress.value = '上传完成 ✓'
         showToast('图片上传成功', 'success')
     } catch (err) {
@@ -535,9 +539,37 @@ async function handleFileSelect(e: Event) {
         uploadProgress.value = ''
     } finally {
         uploading.value = false
-        input.value = ''
         setTimeout(() => { uploadProgress.value = '' }, 2000)
     }
+}
+
+async function handleFileSelect(e: Event) {
+    const input = e.target as HTMLInputElement
+    const file = input.files?.[0]
+    if (!file) return
+    await processFileUpload(file)
+    input.value = ''
+}
+
+function handleDragOver(e: DragEvent) {
+    e.preventDefault()
+    e.stopPropagation()
+    isDragOver.value = true
+}
+
+function handleDragLeave(e: DragEvent) {
+    e.preventDefault()
+    e.stopPropagation()
+    isDragOver.value = false
+}
+
+async function handleDrop(e: DragEvent) {
+    e.preventDefault()
+    e.stopPropagation()
+    isDragOver.value = false
+    const file = e.dataTransfer?.files?.[0]
+    if (!file) return
+    await processFileUpload(file)
 }
 
 async function handleFormSubmit() {
@@ -1188,10 +1220,17 @@ onMounted(async () => {
                             <img :src="getFullUrl(formData.image_url)" alt="预览" class="preview-img" />
                         </div>
                         <div class="upload-row">
-                            <label class="upload-btn" :class="{ uploading }">
+                            <label
+                                class="upload-btn"
+                                :class="{ uploading, 'drag-over': isDragOver }"
+                                @dragover="handleDragOver"
+                                @dragleave="handleDragLeave"
+                                @drop="handleDrop"
+                            >
                                 <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" @change="handleFileSelect" />
                                 <span v-if="uploadProgress">{{ uploadProgress }}</span>
-                                <span v-else>📁 本地选择图片</span>
+                                <span v-else-if="isDragOver">📂 释放以上传图片</span>
+                                <span v-else>📁 本地选择图片（或拖拽至此）</span>
                             </label>
                         </div>
                     </div>
@@ -1363,7 +1402,7 @@ onMounted(async () => {
     content: '';
     position: fixed;
     top: 0;
-    left: 220px;
+    left: var(--sidebar-width, 220px);
     right: 0;
     bottom: 0;
     background: url('/images/bg/阿布星星蓝色.png') center center / cover no-repeat;
@@ -1374,7 +1413,7 @@ onMounted(async () => {
     content: '';
     position: fixed;
     top: 0;
-    left: 220px;
+    left: var(--sidebar-width, 220px);
     right: 0;
     bottom: 0;
     background: rgba(241, 245, 249, 0.5);
@@ -1515,7 +1554,7 @@ onMounted(async () => {
     padding: 16px 20px;
     margin-bottom: 20px;
     box-shadow: 0 6px 24px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.5);
-    border: 2px solid rgba(99, 102, 241, 0.12);
+    border: 2px solid rgba(37, 99, 235, 0.12);
     backdrop-filter: blur(6px);
 }
 
@@ -1526,7 +1565,7 @@ onMounted(async () => {
     padding: 20px;
     margin-bottom: 20px;
     box-shadow: 0 6px 24px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.5);
-    border: 2px solid rgba(99, 102, 241, 0.12);
+    border: 2px solid rgba(37, 99, 235, 0.12);
     backdrop-filter: blur(6px);
 }
 
@@ -1553,8 +1592,8 @@ onMounted(async () => {
 }
 
 .color-card:hover {
-    border-color: #6366f1;
-    box-shadow: 0 4px 14px rgba(99, 102, 241, 0.15);
+    border-color: #2563eb;
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.15);
     transform: translateY(-2px);
 }
 
@@ -1588,8 +1627,8 @@ onMounted(async () => {
 }
 
 .group-name-editable:hover {
-    border-bottom-color: #6366f1;
-    background: rgba(99, 102, 241, 0.06);
+    border-bottom-color: #2563eb;
+    background: rgba(37, 99, 235, 0.06);
 }
 
 .group-rename-input {
@@ -1602,7 +1641,7 @@ onMounted(async () => {
     outline: none;
     background: #fff;
     width: 100%;
-    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
 }
 
 .btn-rename-group {
@@ -1623,8 +1662,8 @@ onMounted(async () => {
 }
 
 .btn-rename-group:hover {
-    background: rgba(99, 102, 241, 0.1);
-    color: #6366f1;
+    background: rgba(37, 99, 235, 0.1);
+    color: #2563eb;
 }
 
 .color-card-body {
@@ -1645,7 +1684,7 @@ onMounted(async () => {
 }
 
 .color-picker-small:hover {
-    border-color: #6366f1;
+    border-color: #2563eb;
 }
 
 .color-hex {
@@ -1690,8 +1729,8 @@ onMounted(async () => {
 }
 
 .search-input:focus {
-    border-color: #6366f1;
-    box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.15);
+    border-color: #2563eb;
+    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.15);
     background: #fff;
 }
 
@@ -1719,8 +1758,8 @@ onMounted(async () => {
 }
 
 .filter-select:focus {
-    border-color: #6366f1;
-    box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.15);
+    border-color: #2563eb;
+    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.15);
     background-color: #fff;
 }
 
@@ -1797,10 +1836,10 @@ onMounted(async () => {
 }
 
 .btn-refresh:hover {
-    border-color: #6366f1;
-    color: #6366f1;
+    border-color: #2563eb;
+    color: #2563eb;
     transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(99, 102, 241, 0.15);
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.15);
 }
 
 .btn-refresh:active {
@@ -1892,7 +1931,7 @@ onMounted(async () => {
     background: linear-gradient(145deg, rgba(255, 255, 255, 0.55) 0%, rgba(248, 250, 252, 0.5) 100%);
     border-radius: 20px;
     box-shadow: 0 6px 24px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.5);
-    border: 2px solid rgba(99, 102, 241, 0.12);
+    border: 2px solid rgba(37, 99, 235, 0.12);
     backdrop-filter: blur(6px);
 }
 
@@ -1903,9 +1942,9 @@ onMounted(async () => {
 .loading-spinner {
     width: 48px;
     height: 48px;
-    border: 4px solid rgba(99, 102, 241, 0.15);
-    border-top-color: #6366f1;
-    border-right-color: #8b5cf6;
+    border: 4px solid rgba(37, 99, 235, 0.15);
+    border-top-color: #2563eb;
+    border-right-color: #3b82f6;
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
     margin-bottom: 20px;
@@ -1949,7 +1988,7 @@ onMounted(async () => {
     background: linear-gradient(145deg, rgba(255, 255, 255, 0.55) 0%, rgba(248, 250, 252, 0.5) 100%);
     border-radius: 20px;
     box-shadow: 0 6px 24px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.5);
-    border: 2px solid rgba(99, 102, 241, 0.12);
+    border: 2px solid rgba(37, 99, 235, 0.12);
     overflow: hidden;
     backdrop-filter: blur(6px);
 }
@@ -1972,7 +2011,7 @@ onMounted(async () => {
     text-align: left;
     letter-spacing: 0.5px;
     white-space: nowrap;
-    border-bottom: 2px solid rgba(99, 102, 241, 0.25);
+    border-bottom: 2px solid rgba(59, 130, 246, 0.25);
 }
 
 .col-drag-handle { width: 36px; }
@@ -1996,7 +2035,7 @@ onMounted(async () => {
 }
 
 .pet-table tbody tr:hover {
-    background: rgba(99, 102, 241, 0.04);
+    background: rgba(37, 99, 235, 0.04);
 }
 
 .pet-table td {
@@ -2025,7 +2064,7 @@ onMounted(async () => {
 }
 
 .pet-row:hover .drag-handle {
-    color: #6366f1;
+    color: #2563eb;
 }
 
 .empty-row {
@@ -2041,15 +2080,15 @@ onMounted(async () => {
     height: 40px;
     border-radius: 8px;
     object-fit: cover;
-    border: 2px solid rgba(99, 102, 241, 0.15);
+    border: 2px solid rgba(37, 99, 235, 0.15);
     transition: all 0.2s ease;
     background: #f1f5f9;
 }
 
 .pet-row:hover .pet-thumb {
     transform: scale(1.08);
-    border-color: rgba(99, 102, 241, 0.4);
-    box-shadow: 0 4px 12px rgba(99, 102, 241, 0.2);
+    border-color: rgba(37, 99, 235, 0.4);
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
 }
 
 .pet-name-text {
@@ -2369,10 +2408,10 @@ onMounted(async () => {
     border-radius: 20px;
     width: 100%;
     max-width: 620px;
-    box-shadow: 0 24px 80px rgba(15, 23, 42, 0.35), 0 0 0 1px rgba(99, 102, 241, 0.1) inset;
+    box-shadow: 0 24px 80px rgba(15, 23, 42, 0.35), 0 0 0 1px rgba(59, 130, 246, 0.1) inset;
     animation: modalIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
     position: relative;
-    border: 2px solid rgba(99, 102, 241, 0.15);
+    border: 2px solid rgba(59, 130, 246, 0.15);
 }
 
 @keyframes modalIn {
@@ -2395,9 +2434,9 @@ onMounted(async () => {
     justify-content: space-between;
     align-items: center;
     padding: 20px 28px;
-    background: linear-gradient(135deg, #1e293b 0%, #1e3a5f 50%, #0f2847 100%);
+    background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 50%, #1e40af 100%);
     border-radius: 20px 20px 0 0;
-    border-bottom: 2px solid rgba(99, 102, 241, 0.2);
+    border-bottom: 2px solid rgba(59, 130, 246, 0.3);
 }
 
 .modal-header-danger {
@@ -2493,8 +2532,8 @@ onMounted(async () => {
 }
 
 .form-input:focus {
-    border-color: #6366f1;
-    box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.1);
+    border-color: #2563eb;
+    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.1);
     background: #fff;
 }
 
@@ -2517,8 +2556,8 @@ onMounted(async () => {
 }
 
 .form-textarea:focus {
-    border-color: #6366f1;
-    box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.1);
+    border-color: #2563eb;
+    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.1);
     background: #fff;
 }
 
@@ -2534,9 +2573,9 @@ onMounted(async () => {
     width: 24px;
     height: 24px;
     border-radius: 6px;
-    border: 2px solid #6366f1;
+    border: 2px solid #2563eb;
     background: #fff;
-    color: #6366f1;
+    color: #2563eb;
     font-size: 16px;
     font-weight: 700;
     cursor: pointer;
@@ -2545,7 +2584,7 @@ onMounted(async () => {
 }
 
 .add-ability-btn:hover {
-    background: #6366f1;
+    background: #2563eb;
     color: #fff;
     transform: scale(1.1);
 }
@@ -2629,7 +2668,7 @@ onMounted(async () => {
 }
 
 .color-input-native:hover {
-    border-color: #6366f1;
+    border-color: #2563eb;
 }
 
 .color-preview-dot {
@@ -2690,7 +2729,7 @@ onMounted(async () => {
     height: 80px;
     border-radius: 10px;
     object-fit: cover;
-    border: 2px solid rgba(99, 102, 241, 0.15);
+    border: 2px solid rgba(37, 99, 235, 0.15);
     background: #f1f5f9;
 }
 
@@ -2719,6 +2758,14 @@ onMounted(async () => {
     border-color: #2563eb;
     color: #2563eb;
     background: rgba(37, 99, 235, 0.04);
+}
+
+.upload-btn.drag-over {
+    border-color: #2563eb;
+    color: #2563eb;
+    background: rgba(37, 99, 235, 0.08);
+    border-style: solid;
+    transform: scale(1.02);
 }
 
 .upload-btn.uploading {
@@ -2754,17 +2801,17 @@ onMounted(async () => {
 }
 
 .attr-select-btn:hover {
-    border-color: #6366f1;
-    color: #6366f1;
+    border-color: #2563eb;
+    color: #2563eb;
     transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(99, 102, 241, 0.12);
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.12);
 }
 
 .attr-select-btn.selected {
-    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+    background: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%);
     color: #fff;
     border-color: transparent;
-    box-shadow: 0 4px 14px rgba(99, 102, 241, 0.35);
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
 }
 
 .attr-select-icon {
@@ -2810,15 +2857,15 @@ onMounted(async () => {
     font-size: 14px;
     font-weight: 700;
     color: #fff;
-    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+    background: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%);
     cursor: pointer;
     transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-    box-shadow: 0 4px 14px rgba(99, 102, 241, 0.3);
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.3);
 }
 
 .btn-save:hover:not(:disabled) {
     transform: translateY(-2px);
-    box-shadow: 0 8px 22px rgba(99, 102, 241, 0.45);
+    box-shadow: 0 8px 22px rgba(37, 99, 235, 0.45);
 }
 
 .btn-save:active:not(:disabled) {
@@ -2989,10 +3036,10 @@ onMounted(async () => {
 }
 
 .btn-back-pets:hover {
-    border-color: #6366f1;
-    color: #6366f1;
+    border-color: #2563eb;
+    color: #2563eb;
     transform: translateX(-3px);
-    box-shadow: 0 4px 12px rgba(99, 102, 241, 0.15);
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.15);
 }
 
 .draft-mode .table-wrapper {

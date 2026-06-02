@@ -209,7 +209,37 @@ def run_migration():
     else:
         print("[迁移] price_history 表已存在")
 
-    # 5. ip_blocks — IP 黑名单
+    # 5. message_replies — 留言回复
+    if 'message_replies' not in existing_tables:
+        cursor.execute('''
+            CREATE TABLE message_replies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                message_id INTEGER NOT NULL,
+                parent_reply_id INTEGER DEFAULT 0,
+                content TEXT NOT NULL,
+                admin_user VARCHAR(50) DEFAULT '',
+                nickname VARCHAR(50) DEFAULT '',
+                avatar_url VARCHAR(255) DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
+            )
+        ''')
+        print("[迁移] message_replies 表已创建")
+    else:
+        cursor.execute("PRAGMA table_info(message_replies)")
+        reply_cols = {row[1] for row in cursor.fetchall()}
+        if 'nickname' not in reply_cols:
+            cursor.execute("ALTER TABLE message_replies ADD COLUMN nickname VARCHAR(50) DEFAULT ''")
+            print("[迁移] message_replies 表添加列: nickname")
+        if 'avatar_url' not in reply_cols:
+            cursor.execute("ALTER TABLE message_replies ADD COLUMN avatar_url VARCHAR(255) DEFAULT ''")
+            print("[迁移] message_replies 表添加列: avatar_url")
+        if 'parent_reply_id' not in reply_cols:
+            cursor.execute("ALTER TABLE message_replies ADD COLUMN parent_reply_id INTEGER DEFAULT 0")
+            print("[迁移] message_replies 表添加列: parent_reply_id")
+        print("[迁移] message_replies 表已存在，检查完成")
+
+    # 6. ip_blocks — IP 黑名单
     if 'ip_blocks' not in existing_tables:
         cursor.execute('''
             CREATE TABLE ip_blocks (

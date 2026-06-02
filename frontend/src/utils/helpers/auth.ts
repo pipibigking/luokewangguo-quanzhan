@@ -12,6 +12,7 @@ const CURRENT_ADMIN_KEY = 'current_admin'
 export interface AdminAccount {
     id: number
     username: string
+    password: string
     created_at: string
     updated_at: string
 }
