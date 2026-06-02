@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, onMounted, watch, computed, nextTick } from 'vue'
+import { ref, reactive, onMounted, onUnmounted, watch, computed, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getPets, getGroups, createPet, updatePet, deletePet, togglePetActive, batchActivatePets, batchDeactivatePets, renameGroup, batchUpdateSortOrder, uploadImage } from '@/api'
 import type { Pet } from '@/types'
@@ -10,6 +10,15 @@ const route = useRoute()
 const router = useRouter()
 
 const ATTRIBUTES = ['普', '草', '火', '水', '光', '地', '冰', '龙', '电', '毒', '虫', '武', '翼', '萌', '幽', '恶', '机', '幻']
+
+// 移动端检测
+const isMobile = ref(false)
+const mobileMediaQuery = window.matchMedia('(max-width: 768px)')
+isMobile.value = mobileMediaQuery.matches
+function onMobileChange(e: MediaQueryListEvent) {
+    isMobile.value = e.matches
+}
+mobileMediaQuery.addEventListener('change', onMobileChange)
 
 const toastMsg = ref('')
 const toastType = ref<'success' | 'error'>('success')
@@ -898,6 +907,10 @@ onMounted(async () => {
     loadGroups()
     initDragHandles()
 })
+
+onUnmounted(() => {
+    mobileMediaQuery.removeEventListener('change', onMobileChange)
+})
 </script>
 
 <template>
@@ -1077,6 +1090,92 @@ onMounted(async () => {
         <div v-else-if="error" class="state-container state-error">
             <p class="state-text error-text">{{ error }}</p>
             <button class="btn-retry" @click="loadPets">重新加载</button>
+        </div>
+
+        <!-- 移动端卡片列表 -->
+        <div v-if="isMobile" class="mobile-card-list">
+            <div v-if="filteredPets.length === 0" class="mobile-empty">暂无匹配的精灵数据</div>
+            <div
+                v-for="pet in filteredPets"
+                :key="pet.id"
+                class="mobile-pet-card"
+            >
+                <div class="mobile-card-top">
+                    <img :src="getFullUrl(pet.image_url)" :alt="pet.name" class="mobile-card-thumb" />
+                    <div class="mobile-card-info">
+                        <div class="mobile-card-name-row">
+                            <span class="mobile-card-name">{{ pet.name }}</span>
+                            <span
+                                class="group-tag"
+                                :style="{ background: getGroupColor(pet.group) }"
+                            >{{ pet.group }}</span>
+                            <span class="stage-tag">{{ pet.stage || 'I阶段' }}</span>
+                        </div>
+                        <div class="mobile-card-attrs">
+                            <img
+                                v-for="attr in pet.attributes"
+                                :key="attr"
+                                :src="getAttributeIconPath(attr)"
+                                :alt="attr"
+                                :title="attr + '系'"
+                                class="attr-icon-sm"
+                            />
+                            <span v-if="!pet.attributes || pet.attributes.length === 0" class="no-attr">-</span>
+                        </div>
+                        <div class="mobile-card-meta">
+                            <span class="mobile-card-price">
+                                价格:
+                                <input
+                                    v-if="editingPricePetId === pet.id"
+                                    v-model="editingPriceValue"
+                                    type="number"
+                                    min="0"
+                                    class="price-input mobile-price-input"
+                                    @keydown="handlePriceKeydown(pet, $event)"
+                                    @blur="saveEditPrice(pet)"
+                                />
+                                <span
+                                    v-else
+                                    class="price-tag editable"
+                                    @click="startEditPrice(pet)"
+                                >{{ pet.price }}</span>
+                            </span>
+                            <span class="status-tag" :class="pet.is_active ? 'status-active' : (pet.group === '草稿' && !pet.is_active ? 'status-draft' : 'status-inactive')">
+                                {{ pet.is_active ? '已上架' : (pet.group === '草稿' && !pet.is_active ? '草稿' : '已下架') }}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+                <div class="mobile-card-actions">
+                    <button v-if="pet.group === '草稿' && !pet.is_active && !showDraftOnly" class="mobile-btn mobile-btn-complete" @click="openEditModal(pet)">
+                        ✍️ 完善
+                    </button>
+                    <button v-if="pet.group === '草稿' && !pet.is_active && showDraftOnly" class="mobile-btn mobile-btn-finish" @click="completeDraft(pet)">
+                        完成
+                    </button>
+                    <button v-if="!(pet.group === '草稿' && !pet.is_active)" class="mobile-btn mobile-btn-edit" @click="openEditModal(pet)">
+                        编辑
+                    </button>
+                    <button
+                        v-if="!(pet.group === '草稿' && !pet.is_active)"
+                        class="mobile-btn"
+                        :class="pet.is_active ? 'mobile-btn-offline' : 'mobile-btn-online'"
+                        @click="handleToggleActive(pet)"
+                    >
+                        {{ pet.is_active ? '下架' : '上架' }}
+                    </button>
+                    <button
+                        v-if="!(pet.group === '草稿' && !pet.is_active) && !showDraftOnly"
+                        class="mobile-btn mobile-btn-draft"
+                        @click="moveToDraft(pet)"
+                    >
+                        存草稿
+                    </button>
+                    <button class="mobile-btn mobile-btn-delete" @click="confirmDelete(pet)">
+                        删除
+                    </button>
+                </div>
+            </div>
         </div>
 
         <div v-else class="table-wrapper">
@@ -3143,5 +3242,190 @@ onMounted(async () => {
         opacity: 1;
         transform: translateX(-50%) translateY(0) scale(1);
     }
+}
+
+/* ======== 移动端卡片布局 ======== */
+.mobile-card-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.mobile-empty {
+    text-align: center;
+    padding: 48px 16px;
+    color: #94a3b8;
+    font-size: 15px;
+    font-weight: 600;
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.55) 0%, rgba(248, 250, 252, 0.5) 100%);
+    border-radius: 16px;
+    border: 2px solid rgba(37, 99, 235, 0.12);
+}
+
+.mobile-pet-card {
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.8) 0%, rgba(248, 250, 252, 0.75) 100%);
+    border-radius: 16px;
+    padding: 16px;
+    border: 2px solid rgba(37, 99, 235, 0.12);
+    backdrop-filter: blur(6px);
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+    transition: all 0.2s ease;
+}
+
+.mobile-pet-card:active {
+    background: rgba(255, 255, 255, 0.95);
+}
+
+.mobile-card-top {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.mobile-card-thumb {
+    width: 64px;
+    height: 64px;
+    border-radius: 12px;
+    object-fit: cover;
+    border: 2px solid rgba(37, 99, 235, 0.15);
+    background: #f1f5f9;
+    flex-shrink: 0;
+}
+
+.mobile-card-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.mobile-card-name-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.mobile-card-name {
+    font-size: 16px;
+    font-weight: 800;
+    color: #1e293b;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 120px;
+}
+
+.mobile-card-attrs {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.mobile-card-meta {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.mobile-card-price {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #475569;
+}
+
+.mobile-price-input {
+    width: 64px;
+    padding: 4px 8px;
+    font-size: 13px;
+}
+
+.mobile-card-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-top: 12px;
+    border-top: 1px solid rgba(226, 232, 240, 0.6);
+}
+
+.mobile-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 44px;
+    padding: 8px 16px;
+    border: none;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+}
+
+.mobile-btn:active {
+    transform: scale(0.96);
+}
+
+.mobile-btn-edit {
+    color: #fff;
+    background: linear-gradient(135deg, #06b6d4 0%, #0891b2 100%);
+    box-shadow: 0 2px 8px rgba(6, 182, 212, 0.3);
+}
+
+.mobile-btn-online {
+    color: #fff;
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.3);
+}
+
+.mobile-btn-offline {
+    color: #fff;
+    background: linear-gradient(135deg, #06b6d4 0%, #0891b2 100%);
+    box-shadow: 0 2px 8px rgba(6, 182, 212, 0.3);
+}
+
+.mobile-btn-draft {
+    color: #fff;
+    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+    box-shadow: 0 2px 8px rgba(245, 158, 11, 0.3);
+}
+
+.mobile-btn-delete {
+    color: #fff;
+    background: linear-gradient(135deg, #f87171 0%, #ef4444 100%);
+    box-shadow: 0 2px 8px rgba(248, 113, 113, 0.3);
+}
+
+.mobile-btn-complete {
+    color: #fff;
+    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+    box-shadow: 0 2px 8px rgba(245, 158, 11, 0.3);
+}
+
+.mobile-btn-finish {
+    color: #fff;
+    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+    box-shadow: 0 2px 8px rgba(245, 158, 11, 0.3);
+}
+
+/* 草稿箱模式下移动端卡片样式 */
+.draft-mode .mobile-pet-card {
+    border-color: rgba(245, 158, 11, 0.2);
+    background: linear-gradient(145deg, rgba(255, 251, 235, 0.98) 0%, rgba(254, 243, 199, 0.94) 100%);
+}
+
+.draft-mode .mobile-empty {
+    border-color: rgba(245, 158, 11, 0.2);
+    background: linear-gradient(145deg, rgba(255, 251, 235, 0.98) 0%, rgba(254, 243, 199, 0.94) 100%);
 }
 </style>
