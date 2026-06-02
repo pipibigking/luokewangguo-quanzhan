@@ -1,10 +1,17 @@
 import os
+import sys
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 current_dir = os.path.dirname(os.path.abspath(__file__))
 project_dir = os.path.dirname(current_dir)
+
+# 确保项目根目录和 backend 目录都在 sys.path 中
+if current_dir not in sys.path:
+    sys.path.insert(0, current_dir)
+if project_dir not in sys.path:
+    sys.path.insert(0, project_dir)
 
 app = FastAPI(title="洛克王国精灵展示 API", version="1.0")
 
