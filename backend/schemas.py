@@ -10,6 +10,7 @@ class PetCreate(BaseModel):
     attributes: list = []
     description: str = ""
     abilities: list = []
+    stage: str = "I阶段"
     is_active: bool = True
 
 
@@ -21,6 +22,7 @@ class PetUpdate(BaseModel):
     attributes: Optional[list] = None
     description: Optional[str] = None
     abilities: Optional[list] = None
+    stage: Optional[str] = None
     is_active: Optional[bool] = None
 
 

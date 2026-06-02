@@ -12,6 +12,7 @@ class Pet(Base):
     attributes = Column(Text, default="[]")
     description = Column(Text, default="")
     abilities = Column(Text, default="[]")
+    stage = Column(String(20), nullable=False, default="I阶段")
     is_active = Column(Boolean, default=True)
     sort_order = Column(Integer, default=0)
     created_at = Column(DateTime, default=func.now())

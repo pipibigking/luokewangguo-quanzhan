@@ -386,14 +386,14 @@ onMounted(() => {
 }
 
 .accounts-table thead {
-    background: linear-gradient(135deg, #1e293b 0%, #1e3a5f 50%, #0f2847 100%);
+    background: linear-gradient(135deg, #38bdf8 0%, #0ea5e9 50%, #0284c7 100%);
 }
 
 .accounts-table th {
     padding: 14px 16px;
     font-size: 13px;
     font-weight: 700;
-    color: #cbd5e1;
+    color: #ffffff;
     text-align: left;
     letter-spacing: 0.5px;
 }

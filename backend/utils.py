@@ -33,6 +33,7 @@ def pet_to_dict(pet) -> dict:
         "attributes": _safe_json(pet.attributes, []),
         "description": pet.description or "",
         "abilities": _safe_json(pet.abilities, []),
+        "stage": pet.stage or "I阶段",
         "is_active": pet.is_active,
         "sort_order": pet.sort_order,
         "created_at": str(pet.created_at) if pet.created_at else None,

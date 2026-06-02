@@ -65,6 +65,7 @@ def create_pet(body: PetCreate, request: Request):
         attributes=json.dumps(body.attributes, ensure_ascii=False),
         description=body.description,
         abilities=json.dumps(body.abilities, ensure_ascii=False) if body.abilities else "[]",
+        stage=body.stage,
         is_active=body.is_active,
     )
     db.add(pet)
@@ -113,6 +114,8 @@ def update_pet(pet_id: int, body: PetUpdate, request: Request):
         update_data["attributes"] = json.dumps(update_data["attributes"], ensure_ascii=False)
     if "abilities" in update_data:
         update_data["abilities"] = json.dumps(update_data["abilities"], ensure_ascii=False)
+    if "stage" in update_data and not update_data["stage"]:
+        update_data["stage"] = "I阶段"
 
     for key, value in update_data.items():
         setattr(pet, key, value)

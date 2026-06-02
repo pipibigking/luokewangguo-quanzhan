@@ -45,10 +45,14 @@ def run_migration():
     if 'pets' in existing_tables:
         cursor.execute("PRAGMA table_info(pets)")
         existing_columns = {row[1] for row in cursor.fetchall()}
-        for col, col_type in [('abilities', "TEXT DEFAULT '[]'"), ('is_active', 'BOOLEAN DEFAULT 1'), ('sort_order', 'INTEGER DEFAULT 0')]:
+        for col, col_type in [('abilities', "TEXT DEFAULT '[]'"), ('is_active', 'BOOLEAN DEFAULT 1'), ('sort_order', 'INTEGER DEFAULT 0'), ('stage', "VARCHAR(20) DEFAULT 'I阶段'")]:
             if col not in existing_columns:
                 cursor.execute("ALTER TABLE pets ADD COLUMN {} {}".format(col, col_type))
                 print("[迁移] pets 表添加列: {}".format(col))
+        # 为现有数据设置默认阶段
+        if 'stage' in existing_columns:
+            cursor.execute("UPDATE pets SET stage = 'I阶段' WHERE stage IS NULL OR stage = ''")
+            print("[迁移] 现有精灵已设置默认阶段为 I阶段")
 
     if 'announcement' not in existing_tables:
         cursor.execute('''

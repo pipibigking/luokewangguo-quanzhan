@@ -7,6 +7,7 @@ export interface Pet {
   attributes: string[]
   description: string
   abilities: string[]
+  stage: string
   is_active: boolean
   sort_order: number
 }

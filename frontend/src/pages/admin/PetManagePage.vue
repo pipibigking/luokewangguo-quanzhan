@@ -36,6 +36,7 @@ interface PetFormData {
     attributes: string[]
     description: string
     abilities: string[]
+    stage: string
     is_active: boolean
     is_custom_group: boolean
     custom_group: string
@@ -50,11 +51,14 @@ const emptyForm = (): PetFormData => ({
     attributes: [],
     description: '',
     abilities: [],
+    stage: 'I阶段',
     is_active: true,
     is_custom_group: false,
     custom_group: '',
     custom_group_color: '#6366F1'
 })
+
+const stageOptions = ['I阶段', 'II阶段', 'III阶段', '首领化']
 
 const pets = ref<Pet[]>([])
 const groups = ref<string[]>([])
@@ -474,6 +478,7 @@ function openEditModal(pet: Pet) {
     formData.attributes = [...pet.attributes]
     formData.description = pet.description
     formData.abilities = pet.abilities ? [...pet.abilities] : []
+    formData.stage = pet.stage || 'I阶段'
     formData.is_active = pet.is_active
     formData.is_custom_group = isCustom
     formData.custom_group = isCustom ? pet.group : ''
@@ -491,6 +496,7 @@ function completeDraft(pet: Pet) {
     formData.attributes = pet.attributes ? [...pet.attributes] : []
     formData.description = pet.description || ''
     formData.abilities = pet.abilities ? [...pet.abilities] : []
+    formData.stage = pet.stage || 'I阶段'
     formData.is_active = true
     formData.is_custom_group = false
     formData.custom_group = ''
@@ -588,6 +594,7 @@ async function handleFormSubmit() {
             attributes: formData.attributes,
             description: formData.description.trim(),
             abilities: formData.abilities.filter(a => a.trim()),
+            stage: formData.stage,
             is_active: formData.is_active
         }
 
@@ -630,6 +637,7 @@ async function handleSaveDraft() {
             if (formData.description.trim()) payload.description = formData.description.trim()
             const abilities = formData.abilities.filter(a => a.trim())
             if (abilities.length) payload.abilities = abilities
+            if (formData.stage) payload.stage = formData.stage
 
             await updatePet(editingPetId.value, payload as Partial<Pet>)
             showToast('精灵已存为草稿', 'success')
@@ -642,6 +650,7 @@ async function handleSaveDraft() {
                 attributes: formData.attributes,
                 description: formData.description.trim() || '',
                 abilities: formData.abilities.filter(a => a.trim()),
+                stage: formData.stage,
                 is_active: false
             }
             await createPet(payload as Parameters<typeof createPet>[0])
@@ -1081,13 +1090,14 @@ onMounted(async () => {
                         <th class="col-group">分组</th>
                         <th class="col-attr">属性</th>
                         <th class="col-price">价格</th>
+                        <th class="col-stage">阶段</th>
                         <th class="col-status">状态</th>
                         <th class="col-actions">操作</th>
                     </tr>
                 </thead>
                 <tbody>
                     <tr v-if="filteredPets.length === 0">
-                        <td colspan="9" class="empty-row">暂无匹配的精灵数据</td>
+                        <td colspan="10" class="empty-row">暂无匹配的精灵数据</td>
                     </tr>
                     <tr
                         v-for="(pet, petIdx) in filteredPets"
@@ -1146,6 +1156,9 @@ onMounted(async () => {
                                     {{ pet.price }}
                                 </span>
                             </div>
+                        </td>
+                        <td class="col-stage">
+                            <span class="stage-tag">{{ pet.stage || 'I阶段' }}</span>
                         </td>
                         <td class="col-status">
                             <span class="status-tag" :class="pet.is_active ? 'status-active' : (pet.group === '草稿' && !pet.is_active ? 'status-draft' : 'status-inactive')">
@@ -1261,6 +1274,13 @@ onMounted(async () => {
                             min="0"
                             step="1"
                         />
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">阶段</label>
+                        <select v-model="formData.stage" class="form-input">
+                            <option v-for="s in stageOptions" :key="s" :value="s">{{ s }}</option>
+                        </select>
                     </div>
 
                     <div class="form-group">
@@ -2021,6 +2041,7 @@ onMounted(async () => {
 .col-group { min-width: 100px; }
 .col-attr { min-width: 140px; }
 .col-price { width: 90px; }
+.col-stage { width: 86px; }
 .col-status { width: 96px; }
 .col-actions { width: 140px; }
 
@@ -2197,6 +2218,19 @@ onMounted(async () => {
 
 .price-input[type=number] {
     -moz-appearance: textfield;
+}
+
+.stage-tag {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+    background: rgba(59, 130, 246, 0.1);
+    color: #2563eb;
+    border: 1px solid rgba(59, 130, 246, 0.25);
 }
 
 .status-tag {
