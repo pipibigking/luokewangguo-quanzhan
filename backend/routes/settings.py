@@ -1,12 +1,18 @@
 import os
 import uuid
 import shutil
-from fastapi import APIRouter, HTTPException, UploadFile, File, Request, Body, Query
+from fastapi import APIRouter, HTTPException, UploadFile, File, Body, Query
 from database import SessionLocal
 from models import Announcement, GroupColor, Pet, SiteConfig, AuditLog, PriceHistory, IpBlock, MessageAvatar
 from schemas import AnnouncementBody, GroupColorUpdate, GroupRename
 
 router = APIRouter(prefix="/api", tags=["settings"])
+
+# 背景图片存储目录
+current_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+project_dir = os.path.dirname(current_dir)
+BG_DIR = os.path.join(project_dir, "images", "bg")
+os.makedirs(BG_DIR, exist_ok=True)
 
 BUILTIN_AVATARS = [
     {"id": -1, "name": "迪莫", "url": "/images/avatar/迪莫.jpg"},
@@ -137,6 +143,52 @@ def update_site_config(body: dict = Body(...)):
         db.close()
 
 
+@router.post("/interface-bg/replace-header")
+async def replace_header_bg(file: UploadFile = File(...)):
+    """替换 Header 区域背景图：读取上传文件原名保存到 images/bg，更新 site_config，不生成备份"""
+    original_name = os.path.basename(file.filename or "header_bg.jpg")
+    file_path = os.path.join(BG_DIR, original_name)
+    with open(file_path, "wb") as f:
+        shutil.copyfileobj(file.file, f)
+    url = f"/images/bg/{original_name}"
+
+    db = SessionLocal()
+    try:
+        existing = db.query(SiteConfig).filter(SiteConfig.key == "bg_home").first()
+        if existing:
+            existing.value = url
+        else:
+            db.add(SiteConfig(key="bg_home", value=url))
+        db.commit()
+    finally:
+        db.close()
+
+    return {"message": "Header 背景已替换", "url": url}
+
+
+@router.post("/interface-bg/replace-announcement")
+async def replace_announcement_bg(file: UploadFile = File(...)):
+    """替换公告栏背景图：读取上传文件原名保存到 images/bg，更新 site_config，不生成备份"""
+    original_name = os.path.basename(file.filename or "announcement_bg.jpg")
+    file_path = os.path.join(BG_DIR, original_name)
+    with open(file_path, "wb") as f:
+        shutil.copyfileobj(file.file, f)
+    url = f"/images/bg/{original_name}"
+
+    db = SessionLocal()
+    try:
+        existing = db.query(SiteConfig).filter(SiteConfig.key == "bg_announcement_bar").first()
+        if existing:
+            existing.value = url
+        else:
+            db.add(SiteConfig(key="bg_announcement_bar", value=url))
+        db.commit()
+    finally:
+        db.close()
+
+    return {"message": "公告栏背景已替换", "url": url}
+
+
 @router.get("/audit-logs")
 def get_audit_logs(limit: int = Query(50), offset: int = Query(0)):
     db = SessionLocal()
@@ -239,7 +291,8 @@ async def upload_message_avatar(file: UploadFile = File(...), name: str = ""):
     avatar_name = name if name else raw_name
     filename = f"avatar_{uuid.uuid4().hex[:8]}{ext}"
     current_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    uploads_dir = os.path.join(current_dir, "images", "uploads")
+    project_dir = os.path.dirname(current_dir)
+    uploads_dir = os.path.join(project_dir, "images", "uploads")
     os.makedirs(uploads_dir, exist_ok=True)
     file_path = os.path.join(uploads_dir, filename)
     with open(file_path, "wb") as f:

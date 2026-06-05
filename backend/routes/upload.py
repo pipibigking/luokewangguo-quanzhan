@@ -1,7 +1,7 @@
 import os
 import uuid
 import shutil
-from fastapi import APIRouter, HTTPException, UploadFile, File, Request
+from fastapi import APIRouter, UploadFile, File, Request
 from database import SessionLocal
 from models import UploadedImage
 
@@ -14,7 +14,8 @@ async def upload_pet_image(file: UploadFile = File(...), request: Request = None
     filename = f"{uuid.uuid4().hex}{ext}"
 
     current_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    uploads_dir = os.path.join(current_dir, "images", "uploads")
+    project_dir = os.path.dirname(current_dir)
+    uploads_dir = os.path.join(project_dir, "images", "uploads")
     os.makedirs(uploads_dir, exist_ok=True)
 
     file_path = os.path.join(uploads_dir, filename)

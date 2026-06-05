@@ -1,5 +1,6 @@
 import json
 from fastapi import APIRouter, HTTPException, Query, Request
+from sqlalchemy import func
 from database import SessionLocal
 from models import Pet
 from schemas import PetCreate, PetUpdate
@@ -57,6 +58,7 @@ def get_pet(pet_id: int):
 @router.post("/pets")
 def create_pet(body: PetCreate, request: Request):
     db = SessionLocal()
+    max_order = db.query(func.max(Pet.sort_order)).scalar() or 0
     pet = Pet(
         name=body.name,
         group=body.group,
@@ -67,6 +69,7 @@ def create_pet(body: PetCreate, request: Request):
         abilities=json.dumps(body.abilities, ensure_ascii=False) if body.abilities else "[]",
         stage=body.stage,
         is_active=body.is_active,
+        sort_order=max_order + 1,
     )
     db.add(pet)
     db.commit()

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted, onUnmounted, watch, computed } from 'vue'
 import { useRouter } from 'vue-router'
+import anime from 'animejs'
 import { getPets, getGroups, getSiteConfig, getCachedSiteConfig } from '@/api'
 import type { Pet, FilterOptions } from '@/types'
 import { initGroupColors } from '@/utils/constants/groupColors'
@@ -53,7 +54,7 @@ const headerBgWrapperStyle = computed(() => {
     }
 })
 
-// ──── 棱镜球 Animatable 交互（参照 animejs createAnimatable + Draggable） ────
+// ──── 棱镜球 交互（anime.js 驱动物理反馈） ────
 const prismState = reactive({
     following: false,
     originX: 0,
@@ -69,7 +70,7 @@ const prismState = reactive({
     scale: 1,
     trailDots: [] as { x: number; y: number; age: number; hue: number }[],
     bounceScale: 1,
-    bounceDecay: 0
+    bouncing: false
 })
 
 const PRISM_SIZE = 72
@@ -102,11 +103,10 @@ function prismStartFollow() {
     prismState.velocityX = 0
     prismState.velocityY = 0
     prismState.following = true
-    prismState.scale = 1.15
     prismState.rotation = 0
     prismState.trailDots = []
     prismState.bounceScale = 1
-    prismState.bounceDecay = 0
+    prismState.bouncing = false
 
     // 用占位元素保持 header 布局不变
     prismPlaceholder = document.createElement('div')
@@ -126,6 +126,15 @@ function prismStartFollow() {
     el.style.left = (prismState.originX - PRISM_SIZE / 2) + 'px'
     el.style.top = (prismState.originY - PRISM_SIZE / 2) + 'px'
     el.style.filter = 'none'
+
+    // anime.js 弹性缩放入场
+    prismState.scale = 1
+    anime({
+        targets: prismState,
+        scale: 1.15,
+        duration: 400,
+        easing: 'easeOutBack(1.5)'
+    })
 
     window.addEventListener('mousemove', prismOnMouseMove)
     document.addEventListener('mousedown', prismOnDocClick)
@@ -187,17 +196,16 @@ function prismAnimate() {
         bounced = true
     }
 
-    if (bounced) {
+    if (bounced && !prismState.bouncing) {
+        prismState.bouncing = true
         prismState.bounceScale = 0.8
-        prismState.bounceDecay = 10
-    }
-
-    // 碰撞弹性恢复
-    if (prismState.bounceDecay > 0) {
-        prismState.bounceDecay--
-        prismState.bounceScale += (1 - prismState.bounceScale) * 0.2
-    } else {
-        prismState.bounceScale += (1 - prismState.bounceScale) * 0.1
+        anime({
+            targets: prismState,
+            bounceScale: 1,
+            duration: 500,
+            easing: 'spring(1, 80, 12, 0)',
+            complete: () => { prismState.bouncing = false }
+        })
     }
 
     // 持续旋转：360°/s
@@ -269,31 +277,22 @@ function prismReturnHome() {
     prismState.targetX = prismState.originX
     prismState.targetY = prismState.originY
 
-    let frame = 0
-    const totalFrames = 50
-
-    function springBack() {
-        if (!el) return
-        frame++
-        const progress = frame / totalFrames
-        const ease = 0.1
-        const dx = prismState.targetX - prismState.currentX
-        const dy = prismState.targetY - prismState.currentY
-        prismState.currentX += dx * ease
-        prismState.currentY += dy * ease
-
-        // 持续旋转（减速）
-        prismState.rotation = (prismState.rotation + ROTATION_SPEED * (1 - progress * 0.7)) % 360
-
-        const scaleVal = prismState.scale * (1 + Math.sin(progress * Math.PI) * 0.1)
-        el.style.left = (prismState.currentX - PRISM_SIZE / 2) + 'px'
-        el.style.top = (prismState.currentY - PRISM_SIZE / 2) + 'px'
-        el.style.transform = `scale(${scaleVal}) rotate(${prismState.rotation}deg)`
-        el.style.filter = 'none'
-
-        if (frame < totalFrames && (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5)) {
-            requestAnimationFrame(springBack)
-        } else {
+    anime({
+        targets: prismState,
+        currentX: prismState.originX,
+        currentY: prismState.originY,
+        rotation: 0,
+        scale: 1,
+        duration: 700,
+        easing: 'easeOutCubic',
+        update: () => {
+            if (!el) return
+            el.style.left = (prismState.currentX - PRISM_SIZE / 2) + 'px'
+            el.style.top = (prismState.currentY - PRISM_SIZE / 2) + 'px'
+            el.style.transform = `scale(${prismState.scale}) rotate(${prismState.rotation}deg)`
+            el.style.filter = 'none'
+        },
+        complete: () => {
             el.style.position = ''
             el.style.zIndex = ''
             el.style.left = ''
@@ -316,9 +315,7 @@ function prismReturnHome() {
             if (placeholder) placeholder.remove()
             prismPlaceholder = null
         }
-    }
-
-    springBack()
+    })
 }
 
 /* ======== 背景粒子连线网络 ======== */
@@ -845,16 +842,19 @@ body {
   z-index: 0;
 }
 
-/* Header 样式 */
+/* Header 样式 — 圆角 + 阴影组合边框，与 PetCard 风格统一 */
 .app-header {
   padding: 60px 24px 70px 24px;
   text-align: center;
+  border-radius: 20px;
+  border: 2px solid rgba(96, 165, 250, 0.25);
   box-shadow:
-    0 20px 60px rgba(15, 23, 42, 0.6),
-    0 -10px 40px rgba(96, 165, 250, 0.08) inset;
+    0 12px 48px rgba(0, 0, 0, 0.4),
+    0 0 0 1px rgba(255, 255, 255, 0.06) inset;
   position: relative;
   overflow: hidden;
-  border-bottom: 2px solid rgba(255, 255, 255, 0.3);
+  max-width: 1400px;
+  margin: 0 auto;
 }
 
 .header-bg-wrapper {
@@ -868,7 +868,7 @@ body {
 .header-bg-img {
     width: 100%;
     height: 100%;
-    object-fit: contain;
+    object-fit: cover;
 }
 
 .app-header::before {

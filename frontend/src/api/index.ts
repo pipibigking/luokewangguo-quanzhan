@@ -3,7 +3,7 @@ import type { Pet, Announcement, Message, MessageReply } from '@/types'
 
 const api = axios.create({
     baseURL: '/api',
-    timeout: 60000
+    timeout: 10000
 })
 
 api.interceptors.request.use((config) => {

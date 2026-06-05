@@ -1,4 +1,4 @@
-# 🎉 洛克王国异色精灵交易平台 (LuokeWangGuo-Quanzhan)
+# 🎉 洛克王国异色精灵展示平台 (yise_Window)
 
 一个基于 **Vue 3 + TypeScript + FastAPI + SQLite** 的全栈洛克王国异色精灵展示与管理平台，支持前台展示与后台管理功能。
 
@@ -7,7 +7,7 @@
 ## 📸 功能特性
 
 ### 🖥️ 前台用户端
-- 🎨 美观的精灵卡片瀑布流展示
+- 🎨 美观的精灵卡片网格展示
 - 🏷️ 按属性、组别筛选精灵
 - 🔍 关键词搜索精灵名称
 - 📊 价格排序（升序/降序）
@@ -15,9 +15,11 @@
 - 📌 顶部滚动公告栏
 - 🎭 分组颜色自定义展示
 - 💬 留言板功能（支持角色头像选择）
+- ✨ 动态粒子背景与雪花特效
+- 🎱 可拖动的棱镜球交互
 
 ### 🔧 后台管理端
-- ✨ 精灵增删改查（支持内联编辑价格）
+- ✨ 精灵增删改查（支持拖拽排序）
 - 📤/📥 一键批量上架/下架精灵
 - 📝 精灵描述与技能编辑
 - 🏷️ 分组颜色管理
@@ -25,7 +27,9 @@
 - 💬 留言管理（查看、标记已读、删除）
 - 👤 管理员账号管理（增删改）
 - 🔐 管理员登录验证与路由守卫
-- 🎨 **各管理页面独立主题背景图**
+- 📷 图片上传功能
+- 📈 审计日志记录
+- 🎨 各管理页面独立主题背景图
 
 ---
 
@@ -42,6 +46,7 @@
 | **动画库** | Anime.js | 3.2.2 |
 | **后端框架** | FastAPI | 0.104.1 |
 | **数据库** | SQLite + SQLAlchemy | 2.0.31 |
+| **JWT** | python-jose | 3.3.0 |
 
 ---
 
@@ -51,10 +56,9 @@
 yise_Window/
 ├── backend/                  # 后端目录
 │   ├── main.py               # FastAPI 主服务入口
-│   ├── init_db.py            # 数据库初始化脚本
+│   ├── database_setup.py     # 数据库迁移脚本
 │   ├── requirements.txt      # Python 依赖列表
-│   ├── system_data.db        # SQLite 数据库文件
-│   └── .env                  # 环境配置文件
+│   └── system_data.db        # SQLite 数据库文件
 ├── frontend/                 # 前端目录
 │   ├── src/
 │   │   ├── api/              # API 请求封装
@@ -69,13 +73,17 @@ yise_Window/
 │   ├── tailwind.config.js    # Tailwind CSS 配置
 │   └── tsconfig.json         # TypeScript 配置
 ├── images/                   # 静态图片资源
-│   ├── attribute/            # 属性图标 (18种)
+│   ├── attribute/            # 属性图标
 │   ├── avatar/               # 留言板角色头像
-│   ├── balls/                # 捕捉球图标 (14种)
-│   ├── bg/                   # 背景图片（各管理页面主题）
-│   ├── pets/                 # 精灵图片 (21种)
-│   └── petking/              # 精灵王图片
+│   ├── balls/                # 捕捉球图标
+│   ├── bg/                   # 背景图片
+│   ├── pets/                 # 精灵图片
+│   ├── petking/              # 精灵王图片
+│   └── uploads/              # 上传图片存放
 ├── md/                       # 项目文档
+├── start.bat                # Windows 一键启动脚本
+├── deploy.bat               # Windows 一键部署脚本
+├── deploy.sh                # Linux 一键部署脚本
 └── README.md                 # 项目说明
 ```
 
@@ -88,14 +96,29 @@ yise_Window/
 - Node.js 16+ (推荐 LTS 版本)
 - npm 或 pnpm
 
-### 1. 安装后端依赖
+### 方式一：一键启动（推荐）
+
+#### Windows 系统
+```bash
+# 双击运行 start.bat
+```
+
+#### Linux 系统
+```bash
+# 一键部署
+bash deploy.sh
+```
+
+### 方式二：手动启动
+
+#### 1. 安装后端依赖
 
 ```bash
 cd backend
 pip install -r requirements.txt
 ```
 
-### 2. 启动后端服务
+#### 2. 启动后端服务
 
 ```bash
 cd backend
@@ -104,14 +127,14 @@ python main.py
 
 后端服务将运行在 **`http://localhost:8004`**
 
-### 3. 安装前端依赖
+#### 3. 安装前端依赖
 
 ```bash
 cd frontend
-npm install
+npm install --legacy-peer-deps
 ```
 
-### 4. 启动前端开发服务器
+#### 4. 启动前端开发服务器
 
 ```bash
 cd frontend
@@ -120,13 +143,13 @@ npm run dev
 
 前端将运行在 **`http://localhost:5173`**
 
-### 5. 默认管理员账号
+#### 5. 默认管理员账号
 
 | 用户名 | 密码 |
 |---|---|
 | `admin` | `admin123` |
 
-后台管理入口：**`http://localhost:5173/#/login`**
+后台管理入口：**`http://localhost:8004/#/login`**
 
 ---
 
@@ -146,18 +169,34 @@ npm run dev
 | `PATCH` | `/api/pets/{id}/toggle-active` | 单个精灵上下架 |
 | `PATCH` | `/api/pets/batch-activate` | 一键上架所有精灵 |
 | `PATCH` | `/api/pets/batch-deactivate` | 一键下架所有精灵 |
+| `PUT` | `/api/pets/sort-order` | 批量更新精灵排序 |
 | `GET` | `/api/groups` | 获取所有分组 |
 | `GET` | `/api/group-colors` | 获取分组颜色配置 |
 | `PUT` | `/api/group-colors/{group}` | 更新分组颜色 |
+| `PUT` | `/api/groups/{group}` | 重命名分组 |
 | `GET` | `/api/announcement` | 获取公告内容 |
 | `PUT` | `/api/announcement` | 更新公告内容 |
 | `GET` | `/api/messages` | 获取留言列表 |
 | `POST` | `/api/messages` | 创建留言 |
 | `PUT` | `/api/messages/{id}/read` | 标记留言已读 |
+| `PUT` | `/api/messages/read-all` | 标记全部已读 |
 | `DELETE` | `/api/messages/{id}` | 删除留言 |
+| `GET` | `/api/message-avatars` | 获取头像列表 |
+| `POST` | `/api/message-avatars/upload` | 上传头像 |
+| `DELETE` | `/api/message-avatars/{id}` | 删除头像 |
 | `POST` | `/api/admin/login` | 管理员登录 |
 | `GET` | `/api/admin/accounts` | 获取管理员列表 |
 | `POST` | `/api/admin/accounts` | 创建管理员账号 |
+| `PUT` | `/api/admin/accounts/{username}` | 修改密码 |
+| `DELETE` | `/api/admin/accounts/{username}` | 删除账号 |
+| `POST` | `/api/upload` | 上传精灵图片 |
+| `GET` | `/api/audit-logs` | 获取审计日志 |
+| `GET` | `/api/price-history/{id}` | 获取价格历史 |
+| `GET` | `/api/ip-blocks` | 获取 IP 黑名单 |
+| `POST` | `/api/ip-blocks` | 新增 IP 黑名单 |
+| `DELETE` | `/api/ip-blocks/{id}` | 删除 IP 黑名单 |
+| `GET` | `/api/site-config` | 获取站点配置 |
+| `PUT` | `/api/site-config` | 更新站点配置 |
 
 ---
 
@@ -193,19 +232,68 @@ npm run dev
 
 ## 📦 构建部署
 
-### 前端生产构建
+### 一键部署
+
+#### Windows 系统
+```bash
+# 双击运行 deploy.bat
+```
+
+#### Linux 系统
+```bash
+# 一键部署
+bash deploy.sh
+```
+
+### 手动部署
+
+#### 1. 前端生产构建
 
 ```bash
 cd frontend
+npm install --legacy-peer-deps
 npm run build
 ```
 
 构建产物位于 `frontend/dist/` 目录。
 
+#### 2. 后端部署
+
+后端启动后会自动托管前端静态文件，访问 `http://your-server:8004` 即可使用完整应用。
+
+### 部署到阿里云 ECS
+
+#### 基本部署
+1. 上传项目到服务器
+2. 运行 `bash deploy.sh`
+3. 开放 8004 端口
+4. 访问 `http://your-ip:8004`
+
+#### HTTPS 部署
+1. 解析域名到服务器 IP
+2. 安装 Nginx 和 certbot
+3. 申请免费 SSL 证书
+4. 配置 Nginx 反向代理
+
+详细部署教程请查看 [md/更新部署教程.md](md/更新部署教程.md)
+
 ### 部署建议
-- **前端**：部署到 Vercel（推荐）、Netlify 或静态托管服务
-- **后端**：部署到 Railway（推荐）、Heroku 或 AWS
-- **数据库**：使用 Railway PostgreSQL 或 SQLite（本地开发）
+- **前端**：FastAPI 自动托管（推荐）或 Nginx 静态托管
+- **后端**：部署到阿里云 ECS、腾讯云等
+- **数据库**：使用 SQLite（本项目）或迁移到 MySQL/PostgreSQL
+
+---
+
+## 📚 项目文档
+
+更多详细文档请查看 `md/` 目录：
+
+- [PRD.md](md/PRD.md) - 产品需求文档
+- [项目架构文档.md](md/项目架构文档.md) - 系统架构设计
+- [数据库指南.md](md/数据库指南.md) - 数据库设计说明
+- [更新部署教程.md](md/更新部署教程.md) - 详细部署指南
+- [面试回答.md](md/面试回答.md) - 面试技巧与问题解答
+- [项目深度面试回答.md](md/项目深度面试回答.md) - 深度面试准备
 
 ---
 
@@ -221,4 +309,4 @@ pipibigking
 
 ---
 
-*最后更新：2026-05-15*
+*最后更新：2026-06-05*

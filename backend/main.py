@@ -45,22 +45,12 @@ if os.path.exists(icons_dir):
 else:
     print(f"警告: 属性图标目录不存在: {icons_dir}")
 
+# ======== API 路由（放在前面，优先匹配） ========
 from routes import routers
 for router in routers:
     app.include_router(router)
 
-
-def init_default_data():
-    from database import SessionLocal
-    from models import AdminAccount
-    db = SessionLocal()
-    if db.query(AdminAccount).count() == 0:
-        db.add(AdminAccount(username="admin", password="admin123"))
-        db.commit()
-        print("已创建默认管理员账号: admin / admin123")
-    db.close()
-
-
+# ======== 前端静态文件（放在最后，作为 fallback） ========
 frontend_dist = os.path.join(project_dir, "frontend", "dist")
 assets_dir = os.path.join(frontend_dist, "assets")
 
@@ -75,6 +65,17 @@ if os.path.exists(frontend_dist):
 else:
     print(f"[Deploy] 警告: 前端构建目录不存在: {frontend_dist}")
     print("[Deploy] 请先在 frontend 目录执行: npm run build")
+
+
+def init_default_data():
+    from database import SessionLocal
+    from models import AdminAccount
+    db = SessionLocal()
+    if db.query(AdminAccount).count() == 0:
+        db.add(AdminAccount(username="admin", password="admin123"))
+        db.commit()
+        print("已创建默认管理员账号: admin / admin123")
+    db.close()
 
 
 if __name__ == "__main__":

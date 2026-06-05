@@ -463,7 +463,7 @@ onMounted(() => {
 }
 
 .mockup-announcement {
-    aspect-ratio: 12 / 3;
+    aspect-ratio: 16 / 2.5;
 }
 
 .mockup-wrapper {

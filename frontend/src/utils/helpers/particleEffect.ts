@@ -1,3 +1,5 @@
+import anime from 'animejs'
+
 export function createParticleBurst(button: HTMLElement, color = '#06b6d4') {
     const rect = button.getBoundingClientRect()
     const centerX = rect.left + rect.width / 2
@@ -23,21 +25,16 @@ export function createParticleBurst(button: HTMLElement, color = '#06b6d4') {
         const distance = 40 + Math.random() * 60
         const dx = Math.cos(angle) * distance
         const dy = Math.sin(angle) * distance
-        const duration = 500 + Math.random() * 300
 
-        particle.animate([
-            {
-                transform: 'translate(0, 0) scale(1)',
-                opacity: 1
-            },
-            {
-                transform: `translate(${dx}px, ${dy}px) scale(0)`,
-                opacity: 0
-            }
-        ], {
-            duration,
-            easing: 'cubic-bezier(0, 0.9, 0.57, 1)',
-            fill: 'forwards'
-        }).onfinish = () => particle.remove()
+        anime({
+            targets: particle,
+            translateX: dx,
+            translateY: dy,
+            scale: [1, 0],
+            opacity: [1, 0],
+            duration: 500 + Math.random() * 300,
+            easing: 'cubicBezier(0, 0.9, 0.57, 1)',
+            complete: () => particle.remove()
+        })
     }
 }

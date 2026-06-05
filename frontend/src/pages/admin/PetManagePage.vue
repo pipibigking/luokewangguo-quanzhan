@@ -318,7 +318,7 @@ function finishReorder() {
             newPets.push({ ...p })
         }
     }
-    newPets.forEach((p, idx) => { p.sort_order = idx })
+    newPets.forEach((p, idx) => { p.sort_order = idx + 1 })
     pets.value = newPets
 
     resetDragState()
@@ -334,7 +334,7 @@ function resetDragState() {
 }
 
 async function saveSortOrder(newPets: Pet[]) {
-    const items = newPets.map((p, i) => ({ id: p.id, sort_order: i }))
+    const items = newPets.map((p, i) => ({ id: p.id, sort_order: i + 1 }))
     try {
         await batchUpdateSortOrder(items)
         showToast('排序已保存', 'success')
