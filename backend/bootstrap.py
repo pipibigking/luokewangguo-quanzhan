@@ -14,8 +14,13 @@ from database import Base, SessionLocal, engine  # noqa: E402
 SEED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'seed', 'seed.json')
 
 
+def q(name: str) -> str:
+    """按数据库方言给标识符加引号。"""
+    return engine.dialect.identifier_preparer.quote(name)
+
+
 def ensure_columns():
-    """为已存在的旧表补齐缺失列（MySQL/SQLite 通用）。"""
+    """为已存在的旧表补齐缺失列（MySQL / PostgreSQL / SQLite 通用）。"""
     inspector = inspect(engine)
     with engine.begin() as conn:
         for table in Base.metadata.sorted_tables:
@@ -36,8 +41,8 @@ def ensure_columns():
                     elif isinstance(arg, (int, float)):
                         default = ' DEFAULT {}'.format(arg)
                 try:
-                    conn.execute(text('ALTER TABLE `{}` ADD COLUMN `{}` {} NULL{}'.format(
-                        table.name, column.name, col_type, default)))
+                    conn.execute(text('ALTER TABLE {} ADD COLUMN {} {} NULL{}'.format(
+                        q(table.name), q(column.name), col_type, default)))
                     print('[bootstrap] 补列 {}.{}'.format(table.name, column.name))
                 except Exception as exc:  # 列已存在等情况忽略
                     print('[bootstrap] 跳过 {}.{}: {}'.format(table.name, column.name, exc))
@@ -57,13 +62,13 @@ def seed_data():
             rows = data.get(name)
             if not rows:
                 continue
-            count = session.execute(text('SELECT COUNT(*) FROM `{}`'.format(name))).scalar()
+            count = session.execute(text('SELECT COUNT(*) FROM {}'.format(q(name)))).scalar()
             if count and count > 0:
                 print('[bootstrap] {} 已有 {} 条，跳过'.format(name, count))
                 continue
-            cols = ', '.join('`{}`'.format(c) for c in rows[0].keys())
+            cols = ', '.join(q(c) for c in rows[0].keys())
             marks = ', '.join(':{}'.format(c) for c in rows[0].keys())
-            stmt = text('INSERT INTO `{}` ({}) VALUES ({})'.format(name, cols, marks))
+            stmt = text('INSERT INTO {} ({}) VALUES ({})'.format(q(name), cols, marks))
             session.execute(stmt, rows)
             session.commit()
             print('[bootstrap] 导入 {} 条 {}'.format(len(rows), name))

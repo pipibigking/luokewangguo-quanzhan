@@ -40,7 +40,10 @@
 
 ```bash
 # 1. 环境变量（云托管「服务配置」中填写）
-DATABASE_URL=mysql+pymysql://<用户名>:<密码>@<MySQL地址>:3306/<库名>?charset=utf8mb4
+# CloudBase PostgreSQL
+DATABASE_URL=postgresql+psycopg2://<用户名>:<密码>@<地址>:5432/<库名>
+# 或云 MySQL
+# DATABASE_URL=mysql+pymysql://<用户名>:<密码>@<地址>:3306/<库名>?charset=utf8mb4
 PORT=80
 ```
 

@@ -9,9 +9,13 @@ DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 if not DATABASE_URL:
     DATABASE_URL = "sqlite:///" + os.path.join(current_dir, "system_data.db")
 
-# 兼容部分平台给出的 mysql:// 写法
+# 兼容部分平台给出的 mysql:// 或 postgres:// 写法
 if DATABASE_URL.startswith("mysql://"):
     DATABASE_URL = "mysql+pymysql://" + DATABASE_URL[len("mysql://"):]
+elif DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql+psycopg2://" + DATABASE_URL[len("postgres://"):]
+elif DATABASE_URL.startswith("postgresql://"):
+    DATABASE_URL = "postgresql+psycopg2://" + DATABASE_URL[len("postgresql://"):]
 
 if DATABASE_URL.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
