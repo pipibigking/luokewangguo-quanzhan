@@ -3,6 +3,7 @@ import { ref, watch, computed, onMounted, onUnmounted } from 'vue'
 import type { Pet } from '@/types'
 import { getGroupColor } from '@/utils/constants/groupColors'
 import { getAttributeIconPath } from '@/utils/constants/attributeIcons'
+import AppIcon from '@/components/ui/AppIcon.vue'
 
 interface Props {
     pet: Pet | null
@@ -16,10 +17,14 @@ const emit = defineEmits<{
 }>()
 
 const currentPet = ref<Pet | null>(null)
-const isFadingOut = ref(false)
+const isSwitching = ref(false)
+const direction = ref<'next' | 'prev'>('next')
 const touchStartX = ref(0)
 const touchEndX = ref(0)
 const swipeThreshold = 50
+
+const rockBellIcon = '/images/game_props/洛克贝.png'
+const starIcon = '/images/game_props/星光值.png'
 
 const currentIndex = computed(() => {
     if (!currentPet.value) return 0
@@ -27,42 +32,82 @@ const currentIndex = computed(() => {
 })
 
 const stageColorMap: Record<string, string> = {
-    'I阶段': '#10B981',
-    'II阶段': '#3B82F6',
-    'III阶段': '#8B5CF6',
-    '首领化': '#EF4444',
+    'I阶段': '#34d399',
+    'II阶段': '#60a5fa',
+    'III阶段': '#c084fc',
+    '首领化': '#fb7185'
 }
 
+const STAT_META = [
+    { key: 'hp', label: '生命', code: 'HP' },
+    { key: 'atk', label: '物攻', code: 'ATK' },
+    { key: 'matk', label: '魔攻', code: 'MATK' },
+    { key: 'def', label: '物防', code: 'DEF' },
+    { key: 'mdef', label: '魔防', code: 'MDEF' },
+    { key: 'spd', label: '速度', code: 'SPD' }
+] as const
+
 function getStageColor(stage: string): string {
-    return stageColorMap[stage] || '#6B7280'
+    return stageColorMap[stage] || '#94a3b8'
 }
+
+function pad(n: number): string {
+    return n < 10 ? `0${n}` : String(n)
+}
+
+const dexText = computed(() => {
+    if (!currentPet.value) return ''
+    return currentPet.value.dex_number || pad(currentIndex.value + 1)
+})
+
+const statRows = computed(() => {
+    const stats = currentPet.value?.stats || {}
+    if (!stats || typeof stats !== 'object') return []
+    return STAT_META
+        .map(meta => ({ ...meta, value: Number((stats as Record<string, number>)[meta.key] || 0) }))
+        .filter(row => row.value > 0)
+})
+
+const statTotal = computed(() => {
+    const stats = currentPet.value?.stats as Record<string, number> | undefined
+    if (!stats) return 0
+    if (stats.total) return Number(stats.total)
+    return statRows.value.reduce((sum, row) => sum + row.value, 0)
+})
+
+const statMax = computed(() => Math.max(120, ...statRows.value.map(r => r.value)))
+
+function barWidth(value: number): string {
+    return `${Math.max(6, Math.round((value / statMax.value) * 100))}%`
+}
+
+const heroImage = computed(() => currentPet.value?.portrait_url || currentPet.value?.image_url || '')
 
 const handleClose = () => {
     emit('close')
 }
 
 const switchPet = (newIdx: number) => {
-    if (props.pets.length === 0) return
-    isFadingOut.value = true
+    if (props.pets.length === 0 || isSwitching.value) return
+    isSwitching.value = true
     setTimeout(() => {
         currentPet.value = props.pets[newIdx]
-        isFadingOut.value = false
-    }, 200)
+        isSwitching.value = false
+    }, 180)
 }
 
 const prevPet = () => {
     const idx = currentIndex.value
-    const newIdx = idx > 0 ? idx - 1 : props.pets.length - 1
-    switchPet(newIdx)
+    direction.value = 'prev'
+    switchPet(idx > 0 ? idx - 1 : props.pets.length - 1)
 }
 
 const nextPet = () => {
     const idx = currentIndex.value
-    const newIdx = idx < props.pets.length - 1 ? idx + 1 : 0
-    switchPet(newIdx)
+    direction.value = 'next'
+    switchPet(idx < props.pets.length - 1 ? idx + 1 : 0)
 }
 
-// 键盘事件
 const onKeyDown = (e: KeyboardEvent) => {
     if (!props.visible) return
     if (e.key === 'ArrowLeft') {
@@ -76,7 +121,6 @@ const onKeyDown = (e: KeyboardEvent) => {
     }
 }
 
-// 触摸事件
 const onTouchStart = (e: TouchEvent) => {
     touchStartX.value = e.changedTouches[0].screenX
 }
@@ -85,24 +129,17 @@ const onTouchEnd = (e: TouchEvent) => {
     touchEndX.value = e.changedTouches[0].screenX
     const diff = touchStartX.value - touchEndX.value
     if (Math.abs(diff) > swipeThreshold) {
-        if (diff > 0) {
-            nextPet()
-        } else {
-            prevPet()
-        }
+        if (diff > 0) nextPet()
+        else prevPet()
     }
 }
 
 watch(() => props.pet, (newPet) => {
-    if (newPet) {
-        currentPet.value = newPet
-    }
+    if (newPet) currentPet.value = newPet
 })
 
 watch(() => props.visible, (newVisible) => {
-    if (newVisible && props.pet) {
-        currentPet.value = props.pet
-    }
+    if (newVisible && props.pet) currentPet.value = props.pet
 })
 
 onMounted(() => {
@@ -115,948 +152,844 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <div v-if="visible && currentPet" class="modal-overlay" @click="handleClose">
-        <div class="modal-wrapper" @click.stop @touchstart="onTouchStart" @touchend="onTouchEnd">
-            <!-- 左侧翻页按钮 -->
-            <button class="side-nav-button left-nav" @click="prevPet" title="上一只">
-                <span class="side-nav-arrow">&#8249;</span>
+    <div v-if="visible && currentPet" class="pet-modal" @click="handleClose">
+        <div class="pet-panel" @click.stop @touchstart="onTouchStart" @touchend="onTouchEnd">
+            <button class="nav-btn nav-prev" @click.stop="prevPet" title="上一只" aria-label="上一只">
+                <AppIcon name="chevron-left" :size="20" :stroke-width="2" />
             </button>
 
-            <div class="modal-container">
-                <div class="modal-header">
-                    <h2 class="modal-title">
-                        <img :src="'/images/game_props/爱心鸭.png'" alt="详情" class="title-icon" />
-                        精灵详情
-                    </h2>
-                    <button class="close-button" @click="handleClose">&times;</button>
-                </div>
+            <div class="panel-frame">
+                <div class="panel-aura" :style="{ background: `radial-gradient(circle at 88% 6%, ${getGroupColor(currentPet.group)}26, transparent 58%)` }"></div>
 
-                <div class="modal-content" :class="{ fading: isFadingOut }">
-                    <div class="pet-detail">
-                        <!-- 左侧区域 -->
-                        <div class="pet-left-section">
-                            <div class="pet-image-box">
-                                <img :src="currentPet.image_url" :alt="currentPet.name" class="detail-image" />
-                                <div class="image-glow"></div>
-                            </div>
+                <header class="panel-head">
+                    <div class="head-left">
+                        <span class="dex-badge">#{{ dexText }}</span>
+                        <h2 class="pet-name">{{ currentPet.name }}</h2>
+                        <span class="group-pill" :style="{ '--pill': getGroupColor(currentPet.group) }">{{ currentPet.group }}</span>
+                        <span class="stage-pill" :style="{ '--pill': getStageColor(currentPet.stage) }">{{ currentPet.stage }}</span>
+                    </div>
+                    <div class="head-right">
+                        <span class="head-index">{{ pad(currentIndex + 1) }}<i>/</i>{{ pets.length }}</span>
+                        <button class="close-btn" @click="handleClose" aria-label="关闭">
+                            <AppIcon name="x" :size="16" :stroke-width="2" />
+                        </button>
+                    </div>
+                </header>
 
-                            <div v-if="currentPet.attributes && currentPet.attributes.length > 0" class="attributes-section">
-                                <h4 class="section-title">
-                                    <img :src="'/images/game_props/万能血脉.png'" alt="属性" class="section-icon" />
-                                    精灵属性
-                                </h4>
-                                <div class="attribute-tags">
-                                    <div v-for="attr in currentPet.attributes" :key="attr" class="attribute-tag">
-                                        <img :src="getAttributeIconPath(attr)" :alt="attr" class="attribute-icon-small" />
-                                        <span class="attribute-name">{{ attr }}系</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="price-info">
-                                <img :src="'/images/game_props/洛克贝.png'" alt="价格" class="price-icon-img" />
-                                <div class="price-text-wrapper">
-                                    <span class="price-label">购买价格</span>
-                                    <span class="price-value-large">{{ currentPet.price }}</span>
-                                </div>
-                            </div>
+                <div class="panel-body" :class="[isSwitching ? 'is-switching' : '', `dir-${direction}`]">
+                    <!-- 左：立绘 + 基础信息 -->
+                    <section class="visual">
+                        <div class="image-stage">
+                            <span class="stage-halo"></span>
+                            <img :src="heroImage" :alt="currentPet.name" class="pet-portrait" />
                         </div>
 
-                        <!-- 右侧区域 -->
-                        <div class="pet-info-section">
-                            <div class="pet-header">
-                                <img :src="'/images/game_props/命定牌.png'" alt="精灵" class="pet-name-icon" />
-                                <h3 class="pet-name-large">{{ currentPet.name }}</h3>
-                                <span class="group-badge" :style="{ background: getGroupColor(currentPet.group) }">
-                                    {{ currentPet.group }}
+                        <div class="attr-list" v-if="currentPet.attributes && currentPet.attributes.length">
+                            <span v-for="attr in currentPet.attributes" :key="attr" class="attr-chip">
+                                <img :src="getAttributeIconPath(attr)" :alt="attr" />
+                                {{ attr }}
+                            </span>
+                        </div>
+
+                        <div class="egg-card" v-if="currentPet.egg_image">
+                            <span class="egg-label">异色蛋</span>
+                            <img class="egg-img" :src="currentPet.egg_image" :alt="`${currentPet.name} 异色蛋`" loading="lazy" />
+                        </div>
+
+                        <div class="reward-grid">
+                            <div class="reward">
+                                <span class="reward-key">星光值</span>
+                                <span class="reward-val">
+                                    <img class="star-icon" :src="starIcon" alt="星光值" />
+                                    {{ currentPet.star_value || '—' }}
                                 </span>
                             </div>
-
-                            <!-- 信息卡片 -->
-                            <div class="info-cards">
-                                <div class="info-card">
-                                    <span class="info-label">编号</span>
-                                    <span class="info-value">#{{ currentIndex + 1 }}</span>
-                                </div>
-                                <div class="info-card">
-                                    <span class="info-label">分组</span>
-                                    <span class="info-value">{{ currentPet.group }}</span>
-                                </div>
-                                <div class="info-card">
-                                    <span class="info-label">排序</span>
-                                    <span class="info-value">{{ currentPet.sort_order }}</span>
-                                </div>
-                                <div class="info-card">
-                                    <span class="info-label">阶段</span>
-                                    <span class="info-value stage-value" :style="{ color: getStageColor(currentPet.stage) }">
-                                        {{ currentPet.stage }}
-                                    </span>
-                                </div>
-                            </div>
-
-                            <div class="abilities-section">
-                                <h4 class="section-title">
-                                    <img :src="'/images/game_props/普通技能书.png'" alt="能力" class="section-icon" />
-                                    能力特点
-                                </h4>
-                                <div class="abilities-content">
-                                    <ul v-if="currentPet.abilities && currentPet.abilities.length > 0" class="abilities-list">
-                                        <li v-for="(ability, index) in currentPet.abilities" :key="index">
-                                            {{ ability }}
-                                        </li>
-                                    </ul>
-                                    <p v-else class="empty-hint">暂无能力特点信息</p>
-                                </div>
-                            </div>
-
-                            <div class="description-section">
-                                <h4 class="section-title">
-                                    <img :src="'/images/game_props/同心牌.png'" alt="描述" class="section-icon" />
-                                    精灵描述
-                                </h4>
-                                <p class="description-text">{{ currentPet.description || '暂无描述信息' }}</p>
+                            <div class="reward">
+                                <span class="reward-key">回顾获得</span>
+                                <span class="reward-val">
+                                    {{ currentPet.review_price || '—' }}
+                                    <img v-if="currentPet.review_price" class="coin-icon sm" :src="rockBellIcon" alt="洛克贝" />
+                                </span>
                             </div>
                         </div>
-                    </div>
+                    </section>
+
+                    <!-- 右：资料 -->
+                    <section class="info">
+                        <div class="stat-grid">
+                            <div class="stat">
+                                <span class="stat-key">图鉴编号</span>
+                                <span class="stat-val">#{{ dexText }}</span>
+                            </div>
+                            <div class="stat">
+                                <span class="stat-key">属性</span>
+                                <span class="stat-val">{{ currentPet.attributes.length ? currentPet.attributes.join(' / ') : '未标注' }}</span>
+                            </div>
+                            <div class="stat">
+                                <span class="stat-key">阶段</span>
+                                <span class="stat-val" :style="{ color: getStageColor(currentPet.stage) }">{{ currentPet.stage }}</span>
+                            </div>
+                            <div class="stat">
+                                <span class="stat-key">登场赛季</span>
+                                <span class="stat-val season">{{ currentPet.season || '常驻' }}</span>
+                            </div>
+                        </div>
+
+                        <div v-if="currentPet.trait_name" class="trait-card">
+                            <div class="trait-icon-wrap">
+                                <img v-if="currentPet.trait_icon" class="trait-icon" :src="currentPet.trait_icon" :alt="currentPet.trait_name" loading="lazy" />
+                                <span v-else class="trait-icon-fallback"><AppIcon name="sparkles" :size="20" /></span>
+                                <span class="trait-badge">特性</span>
+                            </div>
+                            <div class="trait-body">
+                                <h4 class="trait-name">{{ currentPet.trait_name }}</h4>
+                                <p class="trait-desc">{{ currentPet.trait_desc || '暂无特性说明' }}</p>
+                            </div>
+                        </div>
+
+                        <div v-if="statRows.length" class="stats-panel">
+                            <div class="stats-head">
+                                <span class="stats-title">种族值</span>
+                                <span class="stats-total">{{ statTotal }}</span>
+                            </div>
+                            <div class="stats-list">
+                                <div v-for="row in statRows" :key="row.key" class="stat-row">
+                                    <span class="stat-name">{{ row.label }}<i>{{ row.code }}</i></span>
+                                    <span class="stat-track"><span class="stat-fill" :style="{ width: barWidth(row.value) }"></span></span>
+                                    <span class="stat-number">{{ row.value }}</span>
+                                </div>
+                            </div>
+                            <div class="stats-foot">
+                                <span class="foot-cell"><AppIcon name="ruler" :size="14" /> 身高/体重：{{ currentPet.height_weight || '—' }}</span>
+                                <span class="foot-cell"><AppIcon name="package" :size="14" /> 蛋组：{{ currentPet.egg_group || '—' }}</span>
+                            </div>
+                        </div>
+
+                        <div class="text-block">
+                            <h4 class="block-title">图鉴记载</h4>
+                            <p class="desc-text">{{ currentPet.description || '暂无图鉴记载' }}</p>
+                        </div>
+
+                        <div v-if="currentPet.abilities && currentPet.abilities.length" class="text-block">
+                            <h4 class="block-title">能力特点</h4>
+                            <ul class="ability-list">
+                                <li v-for="(ability, index) in currentPet.abilities" :key="index">
+                                    <span class="ability-dot"></span>{{ ability }}
+                                </li>
+                            </ul>
+                        </div>
+                    </section>
                 </div>
             </div>
 
-            <!-- 右侧翻页按钮 -->
-            <button class="side-nav-button right-nav" @click="nextPet" title="下一只">
-                <span class="side-nav-arrow">&#8250;</span>
+            <button class="nav-btn nav-next" @click.stop="nextPet" title="下一只" aria-label="下一只">
+                <AppIcon name="chevron-right" :size="20" :stroke-width="2" />
             </button>
-        </div>
-
-        <!-- 页码指示器 -->
-        <div class="page-indicator">
-            第 {{ currentIndex + 1 }} 只 / 共 {{ pets.length }} 只
-        </div>
-
-        <!-- 移动端滑动提示 -->
-        <div class="swipe-hint">
-            <span class="swipe-icon">&#128072;</span>
-            左右滑动切换
-            <span class="swipe-icon">&#128073;</span>
         </div>
     </div>
 </template>
 
 <style scoped>
-.modal-overlay {
+.pet-modal {
     position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background: linear-gradient(135deg, rgba(15, 23, 42, 0.92) 0%, rgba(15, 35, 64, 0.94) 100%);
-    backdrop-filter: blur(18px);
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
+    inset: 0;
     z-index: 1000;
-    padding: 24px;
-    animation: overlayFadeIn 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 26px;
+    background: rgba(15, 23, 42, 0.46);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    animation: petModalFade 0.24s ease;
 }
 
-@keyframes overlayFadeIn {
+@keyframes petModalFade {
     from { opacity: 0; }
     to { opacity: 1; }
 }
 
-.modal-wrapper {
-    display: flex;
-    align-items: center;
-    gap: 0;
-    max-width: 860px;
+.pet-panel {
+    position: relative;
     width: 100%;
-    position: relative;
+    max-width: 1340px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
-.modal-container {
-    background: linear-gradient(145deg, rgba(255, 255, 255, 0.98) 0%, rgba(248, 250, 252, 0.95) 100%);
-    border-radius: 28px;
+.panel-frame {
+    position: relative;
     width: 100%;
-    min-width: 0;
-    box-shadow:
-        0 40px 120px rgba(15, 23, 42, 0.55),
-        0 0 0 1px rgba(59, 130, 246, 0.15) inset,
-        0 0 100px rgba(59, 130, 246, 0.08);
-    position: relative;
-    animation: modalSlideUp 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
-    border: 2px solid rgba(96, 165, 250, 0.2);
-    flex-shrink: 1;
-    overflow: hidden;
+    min-height: min(760px, calc(100vh - 52px));
+    max-height: calc(100vh - 52px);
+    border-radius: 24px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(59, 130, 246, 0.35) transparent;
+    background: linear-gradient(160deg, #ffffff 0%, #f5faff 46%, #e9f3ff 100%);
+    border: 1px solid rgba(59, 130, 246, 0.2);
+    box-shadow: 0 28px 70px rgba(30, 64, 175, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    animation: petPanelIn 0.36s cubic-bezier(0.22, 0.8, 0.3, 1);
 }
 
-@keyframes modalSlideUp {
-    from {
-        opacity: 0;
-        transform: translateY(45px) scale(0.95);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-    }
+@keyframes petPanelIn {
+    from { opacity: 0; transform: translateY(22px) scale(0.975); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-.modal-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 20px 32px;
-    border-bottom: 2px solid transparent;
-    border-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent) 1;
-    background: linear-gradient(135deg, #3b82f6 0%, #2563eb 50%, #1d4ed8 100%);
-    border-radius: 28px 28px 0 0;
-}
-
-.modal-title {
-    font-size: 20px;
-    font-weight: 800;
-    color: #ffffff;
-    margin: 0;
-    letter-spacing: 1.8px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.title-icon {
-    width: 36px;
-    height: 36px;
-    object-fit: contain;
-}
-
-.title-icon:active {
-    transform: scale(0.92);
-}
-
-.close-button {
-    background: rgba(255, 255, 255, 0.14);
-    border: 2px solid rgba(96, 165, 250, 0.35);
-    width: 38px;
-    height: 38px;
-    border-radius: 50%;
-    font-size: 26px;
-    font-weight: 300;
-    color: white;
-    cursor: pointer;
-    transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    line-height: 1;
-}
-
-.close-button:hover {
-    background: rgba(239, 68, 68, 0.95);
-    border-color: rgba(239, 68, 68, 0.95);
-    transform: rotate(90deg) scale(1.12);
-    box-shadow: 0 8px 28px rgba(239, 68, 68, 0.45);
-}
-
-.modal-content {
-    padding: 24px 28px 28px 28px;
-    transition: opacity 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.modal-content.fading {
-    opacity: 0;
-}
-
-.pet-detail {
-    display: flex;
-    gap: 24px;
-    align-items: stretch;
-    height: 480px;
-}
-
-/* 左右翻页按钮 */
-.side-nav-button {
-    flex-shrink: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    width: 48px;
-    height: 110px;
-    background: linear-gradient(135deg, rgba(59, 130, 246, 0.18) 0%, rgba(37, 99, 235, 0.22) 100%);
-    border: 2px solid rgba(96, 165, 250, 0.3);
-    border-radius: 14px;
-    color: #93c5fd;
-    cursor: pointer;
-    transition: all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
-    backdrop-filter: blur(10px);
-}
-
-.left-nav {
-    margin-right: -8px;
-}
-
-.right-nav {
-    margin-left: -8px;
-}
-
-.side-nav-button:hover {
-    background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-    border-color: #60a5fa;
-    color: white;
-    transform: scale(1.05);
-    box-shadow: 0 16px 44px rgba(37, 99, 235, 0.55);
-}
-
-.side-nav-button:active {
-    transform: scale(0.95);
-}
-
-.side-nav-arrow {
-    font-size: 32px;
-    font-weight: 300;
-    line-height: 1;
-}
-
-/* 左侧区域 */
-.pet-left-section {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    width: 280px;
-    flex-shrink: 0;
-}
-
-.pet-image-box {
-    background: linear-gradient(145deg, #eff6ff 0%, #dbeafe 30%, #e0f2fe 70%, #f0f9ff 100%);
-    border-radius: 20px;
-    padding: 20px;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    box-shadow: 0 14px 38px rgba(15, 23, 42, 0.15), inset 0 2px 0 rgba(255, 255, 255, 0.95);
-    position: relative;
-    overflow: hidden;
-    border: 2px solid rgba(96, 165, 250, 0.18);
-    aspect-ratio: 1 / 1;
-    flex-shrink: 0;
-    max-height: 280px;
-}
-
-.image-glow {
+.panel-aura {
     position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 200%;
-    height: 200%;
-    transform: translate(-50%, -50%);
-    background: radial-gradient(circle, rgba(96, 165, 250, 0.15) 0%, transparent 60%);
-    animation: glowPulse 3.5s ease-in-out infinite;
+    inset: 0;
     pointer-events: none;
 }
 
-@keyframes glowPulse {
-    0%, 100% { opacity: 0.5; transform: translate(-50%, -50%) scale(1); }
-    50% { opacity: 0.9; transform: translate(-50%, -50%) scale(1.15); }
-}
-
-.detail-image {
-    width: 100%;
-    height: 100%;
-    aspect-ratio: 1 / 1;
-    object-fit: contain;
-    border-radius: 16px;
+.panel-head {
     position: relative;
-    z-index: 1;
-    filter: drop-shadow(0 14px 28px rgba(15, 23, 42, 0.18));
-    transition: all 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 20px 26px 16px;
+    border-bottom: 1px solid rgba(59, 130, 246, 0.14);
 }
 
-.detail-image:hover {
-    transform: scale(1.06);
-    filter: drop-shadow(0 20px 40px rgba(15, 23, 42, 0.28));
+.head-left {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
 }
 
-/* 属性部分 */
-.attributes-section {
-    background: linear-gradient(145deg, #f8fafc 0%, #f1f5f9 100%);
-    border-radius: 16px;
-    padding: 14px;
-    border: 1px solid rgba(59, 130, 246, 0.12);
-    box-shadow: 0 5px 18px rgba(15, 23, 42, 0.08);
+.dex-badge {
+    padding: 3px 10px;
+    border-radius: 8px;
+    background: #fef3c7;
+    border: 1px solid rgba(234, 179, 8, 0.45);
+    color: #92400e;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    font-variant-numeric: tabular-nums;
 }
 
-.section-title {
+.pet-name {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    color: #0f172a;
+    line-height: 1.15;
+    font-family: 'Noto Serif SC', 'Noto Sans SC', sans-serif;
+}
+
+.group-pill,
+.stage-pill {
+    padding: 3px 11px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    color: color-mix(in srgb, var(--pill) 58%, #0f172a);
+    background: color-mix(in srgb, var(--pill) 15%, #ffffff);
+    border: 1px solid color-mix(in srgb, var(--pill) 36%, transparent);
+    white-space: nowrap;
+}
+
+.head-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.head-index {
     font-size: 16px;
     font-weight: 800;
-    color: #1e293b;
-    margin: 0 0 10px 0;
-    letter-spacing: 0.4px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.section-icon {
-    width: 24px;
-    height: 24px;
-    object-fit: contain;
-    flex-shrink: 0;
-    transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-.section-icon:hover {
-    transform: scale(1.2);
-}
-
-.attribute-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
-.attribute-tag {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 12px;
-    background: white;
-    border-radius: 20px;
-    border: 1px solid rgba(15, 23, 42, 0.08);
-    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
-    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.attribute-tag:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
-}
-
-.attribute-icon-small {
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-}
-
-.attribute-name {
-    font-size: 12px;
-    font-weight: 700;
-    color: #1e293b;
-    margin: 0;
-}
-
-/* 价格信息 */
-.price-info {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    background: linear-gradient(135deg, #3b82f6 0%, #2563eb 50%, #1d4ed8 100%);
-    padding: 16px 20px;
-    border-radius: 16px;
-    box-shadow: 0 8px 28px rgba(37, 99, 235, 0.4);
-    position: relative;
-    overflow: hidden;
-    flex-shrink: 0;
-}
-
-.price-info::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: -100%;
-    width: 100%;
-    height: 100%;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
-    transition: left 0.85s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-.price-info:hover::before {
-    left: 100%;
-}
-
-.price-icon-img {
-    width: 36px;
-    height: 36px;
-    object-fit: contain;
-    position: relative;
-    z-index: 1;
-    transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-.price-icon-img:hover {
-    transform: scale(1.18);
-}
-
-.price-text-wrapper {
-    display: flex;
-    flex-direction: column;
-    position: relative;
-    z-index: 1;
-}
-
-.price-label {
-    font-size: 12px;
-    font-weight: 700;
-    color: rgba(219, 234, 254, 0.95);
-    margin-bottom: 2px;
-    letter-spacing: 0.6px;
-}
-
-.price-value-large {
-    font-size: 28px;
-    font-weight: 900;
-    color: white;
-    line-height: 1;
-    text-shadow: 0 2px 12px rgba(15, 23, 42, 0.2);
-}
-
-/* 右侧信息区 */
-.pet-info-section {
-    flex: 1;
-    min-width: 240px;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-}
-
-.pet-header {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 16px;
-    flex-wrap: wrap;
-}
-
-.pet-name-large {
-    font-size: 26px;
-    font-weight: 900;
-    background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-    margin: 0;
+    color: #334155;
+    font-variant-numeric: tabular-nums;
     letter-spacing: 1px;
 }
 
-.pet-name-icon {
-    width: 32px;
-    height: 32px;
-    object-fit: contain;
-    transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+.head-index i {
+    font-style: normal;
+    margin: 0 3px;
+    color: #94a3b8;
+    font-weight: 500;
 }
 
-.pet-name-icon:hover {
-    transform: scale(1.18);
+.close-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    background: rgba(255, 255, 255, 0.8);
+    color: #475569;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
 }
 
-.group-badge {
-    color: white;
-    padding: 7px 18px;
+.close-btn:hover {
+    background: #fef2f2;
+    border-color: rgba(248, 113, 113, 0.6);
+    color: #dc2626;
+}
+
+.panel-body {
+    position: relative;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: 380px minmax(0, 1fr);
+    gap: 30px;
+    padding: 26px 30px 30px;
+    transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.panel-body.is-switching {
+    opacity: 0;
+    transform: translateX(8px);
+}
+
+.panel-body.dir-prev.is-switching {
+    transform: translateX(-8px);
+}
+
+/* 左侧 */
+.visual {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.image-stage {
+    position: relative;
+    aspect-ratio: 1 / 1;
     border-radius: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background:
+        radial-gradient(circle at 50% 42%, rgba(56, 189, 248, 0.2) 0%, rgba(240, 249, 255, 0) 66%),
+        linear-gradient(160deg, #ffffff 0%, #eaf5ff 100%);
+    border: 1px solid rgba(59, 130, 246, 0.16);
+    overflow: hidden;
+}
+
+.stage-halo {
+    position: absolute;
+    width: 72%;
+    height: 72%;
+    border-radius: 50%;
+    border: 1px dashed rgba(14, 165, 233, 0.32);
+    animation: ringSpin 30s linear infinite;
+}
+
+@keyframes ringSpin {
+    to { transform: rotate(360deg); }
+}
+
+.pet-portrait {
+    position: relative;
+    z-index: 2;
+    width: 96%;
+    height: 96%;
+    object-fit: contain;
+    filter: drop-shadow(0 14px 20px rgba(30, 64, 175, 0.22));
+    transition: transform 0.36s cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+.image-stage:hover .pet-portrait {
+    transform: translateY(-4px) scale(1.03);
+}
+
+.attr-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.attr-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px 5px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(59, 130, 246, 0.18);
+    font-size: 12px;
+    font-weight: 700;
+    color: #334155;
+}
+
+.attr-chip img {
+    width: 18px;
+    height: 18px;
+    object-fit: contain;
+}
+
+.price-chip,
+.egg-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #fff7ec 0%, #ffeede 100%);
+    border: 1px solid rgba(251, 191, 36, 0.4);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+}
+
+.egg-label {
     font-size: 12px;
     font-weight: 800;
-    letter-spacing: 0.6px;
-    box-shadow: 0 7px 24px rgba(15, 23, 42, 0.25);
-    transition: all 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
-    white-space: nowrap;
-    text-align: center;
+    letter-spacing: 1px;
+    color: #b45309;
+}
+
+.egg-img {
+    width: 64px;
+    height: 64px;
+    margin-left: auto;
+    object-fit: contain;
+    filter: drop-shadow(0 6px 10px rgba(180, 120, 20, 0.28));
+    transition: transform 0.3s cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+.egg-card:hover .egg-img {
+    transform: scale(1.1) rotate(-4deg);
+}
+
+.coin-icon {
+    width: 22px;
+    height: 22px;
+    object-fit: contain;
+}
+
+.coin-icon.sm {
+    width: 22px;
+    height: 22px;
+    vertical-align: -4px;
+}
+
+.star-icon {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+    vertical-align: -5px;
+}
+
+.reward-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.reward {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 14px;
+    border-radius: 13px;
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(59, 130, 246, 0.16);
+}
+
+.reward-key {
     display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #64748b;
+}
+
+.reward-val {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 19px;
+    font-weight: 800;
+    color: #1e293b;
+    font-variant-numeric: tabular-nums;
+}
+
+/* 右侧 */
+.info {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+}
+
+.stat-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.stat {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 11px 13px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(59, 130, 246, 0.14);
+}
+
+.stat-key {
+    font-size: 11px;
+    color: #64748b;
+}
+
+.stat-val {
+    font-size: 14px;
+    font-weight: 700;
+    color: #1e293b;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.stat-val.season {
+    color: #0284c7;
+}
+
+.trait-card {
+    display: flex;
+    gap: 14px;
+    padding: 14px 16px;
+    border-radius: 15px;
+    background: linear-gradient(135deg, #fffaf0 0%, #fff7e6 100%);
+    border: 1px solid rgba(234, 179, 8, 0.34);
+}
+
+.trait-icon-wrap {
+    position: relative;
+    flex: 0 0 64px;
+    display: flex;
     align-items: center;
     justify-content: center;
 }
 
-.group-badge:hover {
-    transform: translateY(-3px) scale(1.05);
-    box-shadow: 0 12px 34px rgba(15, 23, 42, 0.35);
+.trait-icon {
+    width: 58px;
+    height: 58px;
+    object-fit: contain;
+    filter: drop-shadow(0 4px 8px rgba(160, 110, 20, 0.25));
 }
 
-/* 信息卡片 */
-.info-cards {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 10px;
-    margin-bottom: 16px;
-}
-
-.info-card {
+.trait-icon-fallback {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    gap: 6px;
-    padding: 12px 8px;
-    background: linear-gradient(145deg, #f8fafc 0%, #f1f5f9 100%);
-    border-radius: 14px;
-    border: 1px solid rgba(59, 130, 246, 0.12);
-    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
-    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    justify-content: center;
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    background: #fde68a;
+    color: #92400e;
 }
 
-.info-card:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
-    border-color: rgba(59, 130, 246, 0.25);
-}
-
-.info-label {
-    font-size: 13px;
-    font-weight: 600;
-    color: #94a3b8;
-    letter-spacing: 0.4px;
-}
-
-.info-value {
-    font-size: 16px;
+.trait-badge {
+    position: absolute;
+    top: -2px;
+    left: -6px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: #eac16f;
+    color: #4a3712;
+    font-size: 10px;
     font-weight: 800;
-    color: #1e293b;
+    letter-spacing: 1px;
+    box-shadow: 0 2px 6px rgba(160, 110, 20, 0.28);
 }
 
-.stage-value {
-    font-weight: 900;
+.trait-body {
+    min-width: 0;
+    padding-top: 2px;
 }
 
-.abilities-section,
-.description-section {
-    margin-bottom: 14px;
+.trait-name {
+    margin: 0 0 4px;
+    font-size: 15px;
+    font-weight: 800;
+    color: #92400e;
 }
 
-.abilities-section {
-    flex: 1;
+.trait-desc {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.7;
+    color: #7c5a20;
+}
+
+.stats-panel {
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.9);
+    border: 1px solid rgba(59, 130, 246, 0.14);
+    padding: 12px 14px;
+}
+
+.stats-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px dashed rgba(59, 130, 246, 0.18);
+}
+
+.stats-title {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    color: #0284c7;
+}
+
+.stats-total {
+    margin-left: auto;
+    font-size: 22px;
+    font-weight: 800;
+    color: #f59e0b;
+    font-variant-numeric: tabular-nums;
+}
+
+.stats-list {
     display: flex;
     flex-direction: column;
+    gap: 5px;
+    padding-top: 8px;
 }
 
-.abilities-content {
-    background: linear-gradient(145deg, #f8fafc 0%, #f1f5f9 100%);
-    border-radius: 14px;
-    padding: 14px;
-    border: 1px solid rgba(15, 23, 42, 0.05);
-    flex: 1;
+.stat-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
 }
 
-.abilities-list {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-}
-
-.abilities-list li {
-    padding: 8px 0;
-    padding-left: 24px;
-    position: relative;
-    color: #334155;
-    font-size: 13px;
-    line-height: 1.6;
-    border-radius: 10px;
-    margin-bottom: 2px;
-    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.abilities-list li:hover {
-    background: rgba(59, 130, 246, 0.06);
-    padding-left: 28px;
-}
-
-.abilities-list li::before {
-    content: '\2726';
-    position: absolute;
-    left: 6px;
-    color: #3b82f6;
-    font-weight: bold;
-    font-size: 12px;
-}
-
-.empty-hint {
-    font-size: 13px;
-    color: #94a3b8;
-    font-style: italic;
-    margin: 0;
-    text-align: center;
-    padding: 8px;
-}
-
-.description-text {
-    font-size: 13px;
-    color: #334155;
-    line-height: 1.75;
-    margin: 0;
-    padding: 14px;
-    background: linear-gradient(145deg, #f8fafc 0%, #f1f5f9 100%);
-    border-radius: 14px;
-    border: 1px solid rgba(15, 23, 42, 0.05);
-}
-
-/* 页码指示器 */
-.page-indicator {
+.stat-name {
+    flex: 0 0 66px;
     font-size: 12px;
     font-weight: 700;
-    color: #93c5fd;
-    background: linear-gradient(145deg, rgba(15, 23, 42, 0.85) 0%, rgba(30, 58, 95, 0.85) 100%);
-    padding: 10px 24px;
-    border-radius: 20px;
+    color: #334155;
+}
+
+.stat-name i {
+    display: inline-block;
+    margin-left: 4px;
+    font-style: normal;
+    font-size: 9px;
+    color: #94a3b8;
     letter-spacing: 0.5px;
-    margin-top: 16px;
-    border: 1px solid rgba(96, 165, 250, 0.25);
-    backdrop-filter: blur(10px);
 }
 
-/* 滑动提示 */
-.swipe-hint {
-    display: none;
+.stat-track {
+    flex: 1;
+    height: 9px;
+    border-radius: 999px;
+    background: #e6eef8;
+    overflow: hidden;
+}
+
+.stat-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #67e8f9 0%, #38bdf8 55%, #818cf8 100%);
+}
+
+.stat-number {
+    flex: 0 0 34px;
+    text-align: right;
     font-size: 12px;
-    font-weight: 600;
-    color: #93c5fd;
+    font-weight: 800;
+    color: #1e293b;
+    font-variant-numeric: tabular-nums;
+}
+
+.stats-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
     margin-top: 10px;
-    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed rgba(59, 130, 246, 0.18);
+}
+
+.foot-cell {
+    display: inline-flex;
     align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    color: #64748b;
 }
 
-.swipe-icon {
-    font-size: 14px;
-    animation: swipePulse 1.5s ease-in-out infinite;
+.text-block {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
 }
 
-@keyframes swipePulse {
-    0%, 100% { opacity: 0.5; transform: translateX(0); }
-    50% { opacity: 1; transform: translateX(3px); }
+.block-title {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    color: #0284c7;
+    display: flex;
+    align-items: center;
+    gap: 8px;
 }
 
-/* ======== 响应式适配 ======== */
+.block-title::before {
+    content: '';
+    width: 3px;
+    height: 12px;
+    border-radius: 2px;
+    background: linear-gradient(180deg, #22d3ee, #3b82f6);
+}
 
-@media (max-width: 768px) {
-    .modal-overlay {
+.desc-text {
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(59, 130, 246, 0.12);
+    font-size: 13px;
+    line-height: 1.85;
+    color: #334155;
+}
+
+.ability-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.ability-list li {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid rgba(59, 130, 246, 0.12);
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: #334155;
+}
+
+.ability-dot {
+    flex-shrink: 0;
+    width: 5px;
+    height: 5px;
+    margin-top: 7px;
+    border-radius: 50%;
+    background: #0ea5e9;
+}
+
+/* 左右切换按钮 */
+.nav-btn {
+    flex-shrink: 0;
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    border: 1px solid rgba(59, 130, 246, 0.3);
+    background: rgba(255, 255, 255, 0.9);
+    color: #0369a1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 8px 22px rgba(30, 64, 175, 0.16);
+    transition: transform 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
+    z-index: 3;
+}
+
+.nav-prev { margin-right: 14px; }
+.nav-next { margin-left: 14px; }
+
+.nav-btn:hover {
+    background: #e0f7ff;
+    transform: scale(1.08);
+    box-shadow: 0 12px 28px rgba(14, 165, 233, 0.26);
+}
+
+.nav-btn:active {
+    transform: scale(0.94);
+}
+
+/* 响应式 */
+@media (max-width: 1024px) {
+    .panel-body {
+        grid-template-columns: 280px minmax(0, 1fr);
+        gap: 18px;
+        padding: 18px 20px 22px;
+    }
+
+    .pet-name { font-size: 22px; }
+    .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 860px) {
+    .pet-modal {
         padding: 12px;
-        justify-content: flex-start;
+        align-items: flex-start;
         overflow-y: auto;
     }
 
-    .modal-wrapper {
-        flex-direction: column;
-        max-width: 100%;
-        margin-top: auto;
-        margin-bottom: auto;
-    }
-
-    .modal-container {
-        border-radius: 20px;
-        order: 1;
-    }
-
-    .modal-header {
-        padding: 16px 20px;
-        border-radius: 20px 20px 0 0;
-    }
-
-    .modal-title {
-        font-size: 18px;
-    }
-
-    .close-button {
-        width: 34px;
-        height: 34px;
-        font-size: 22px;
-    }
-
-    .modal-content {
-        padding: 16px 18px 20px 18px;
-    }
-
-    .pet-detail {
-        flex-direction: column;
-        gap: 16px;
-        height: auto;
-    }
-
-    .pet-left-section {
-        width: 100%;
-        flex-direction: row;
-        flex-wrap: wrap;
-        gap: 10px;
-    }
-
-    .pet-image-box {
-        width: 140px;
-        height: 140px;
-        padding: 12px;
-        border-radius: 14px;
-        flex-shrink: 0;
+    .panel-frame {
         max-height: none;
     }
 
-    .attributes-section {
-        flex: 1;
-        min-width: 120px;
-    }
-
-    .price-info {
-        width: 100%;
-        padding: 12px 16px;
-    }
-
-    .price-value-large {
-        font-size: 24px;
-    }
-
-    .pet-info-section {
-        min-width: auto;
-    }
-
-    .pet-header {
-        margin-bottom: 12px;
-    }
-
-    .pet-name-large {
-        font-size: 22px;
-    }
-
-    .info-cards {
-        grid-template-columns: repeat(2, 1fr);
-        gap: 8px;
-        margin-bottom: 12px;
-    }
-
-    .info-card {
-        padding: 10px 6px;
-        border-radius: 12px;
-    }
-
-    .info-label {
-        font-size: 12px;
-    }
-
-    .info-value {
-        font-size: 15px;
-    }
-
-    .abilities-section,
-    .description-section {
-        margin-bottom: 12px;
-    }
-
-    .section-title {
-        font-size: 15px;
-        margin-bottom: 8px;
-    }
-
-    .section-icon {
-        width: 22px;
-        height: 22px;
-    }
-
-    .abilities-content,
-    .description-text {
-        padding: 10px;
-        border-radius: 12px;
-    }
-
-    .abilities-list li {
-        font-size: 12px;
-        padding: 6px 0 6px 20px;
-    }
-
-    .description-text {
-        font-size: 12px;
-        line-height: 1.65;
-    }
-
-    /* 移动端翻页按钮移到下方 */
-    .side-nav-button {
-        position: fixed;
+    .nav-btn {
+        position: absolute;
         top: 50%;
         transform: translateY(-50%);
-        width: 40px;
-        height: 80px;
-        z-index: 1001;
-        margin: 0;
+        width: 38px;
+        height: 38px;
     }
 
-    .left-nav {
-        left: 4px;
+    .nav-prev { left: -6px; margin: 0; }
+    .nav-next { right: -6px; margin: 0; }
+
+    .panel-body {
+        grid-template-columns: 1fr;
     }
 
-    .right-nav {
-        right: 4px;
-    }
-
-    .side-nav-button:hover {
-        transform: translateY(-50%) scale(1.05);
-    }
-
-    .side-nav-arrow {
-        font-size: 28px;
-    }
-
-    .page-indicator {
-        margin-top: 12px;
-        padding: 8px 18px;
-        font-size: 11px;
-    }
-
-    .swipe-hint {
-        display: flex;
+    .image-stage {
+        max-width: 240px;
+        margin: 0 auto;
     }
 }
 
 @media (max-width: 480px) {
-    .modal-overlay {
-        padding: 8px;
+    .panel-head { padding: 14px 14px 12px; }
+    .pet-name { font-size: 19px; }
+    .dex-badge { font-size: 11px; }
+    .head-index { font-size: 14px; }
+    .panel-body { padding: 14px; gap: 14px; }
+    .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .image-stage { max-width: 190px; }
+    .stats-foot { gap: 4px 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pet-modal,
+    .panel-frame,
+    .stage-halo {
+        animation: none !important;
     }
 
-    .modal-container {
-        border-radius: 16px;
-    }
-
-    .modal-header {
-        padding: 14px 16px;
-        border-radius: 16px 16px 0 0;
-    }
-
-    .modal-title {
-        font-size: 16px;
-    }
-
-    .modal-content {
-        padding: 12px 14px 16px 14px;
-    }
-
-    .pet-image-box {
-        width: 120px;
-        height: 120px;
-        padding: 10px;
-    }
-
-    .pet-name-large {
-        font-size: 20px;
-    }
-
-    .group-badge {
-        padding: 5px 14px;
-        font-size: 11px;
-    }
-
-    .info-cards {
-        gap: 6px;
-    }
-
-    .info-card {
-        padding: 8px 4px;
-        border-radius: 10px;
-    }
-
-    .price-info {
-        padding: 10px 14px;
-    }
-
-    .price-value-large {
-        font-size: 22px;
-    }
-
-    .side-nav-button {
-        width: 36px;
-        height: 64px;
-        border-radius: 10px;
-    }
-
-    .side-nav-arrow {
-        font-size: 24px;
+    .pet-portrait,
+    .panel-body {
+        transition: none !important;
     }
 }
 </style>

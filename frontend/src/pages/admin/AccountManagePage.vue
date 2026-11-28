@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { getAccounts, addAccount, updateAccount, deleteAccount, getCurrentAdmin, type AdminAccount } from '@/utils/helpers/auth'
 import { createParticleBurst } from '@/utils/helpers/particleEffect'
+import AppIcon from '@/components/ui/AppIcon.vue'
 
 const accounts = ref<AdminAccount[]>([])
 const showAddModal = ref(false)
@@ -177,7 +178,7 @@ onMounted(() => {
                         </td>
                         <td class="col-actions">
                             <button class="btn-action btn-edit" title="修改密码" @click="openEditModal(account)">
-                                🔑
+                                <AppIcon name="key" :size="16" />
                             </button>
                             <button
                                 class="btn-action btn-delete"
@@ -185,7 +186,7 @@ onMounted(() => {
                                 :title="account.username === getCurrentAdmin() ? '不能删除当前账号' : '删除账号'"
                                 @click="confirmDelete(account.username)"
                             >
-                                🗑️
+                                <AppIcon name="trash" :size="16" />
                             </button>
                         </td>
                     </tr>
@@ -198,7 +199,7 @@ onMounted(() => {
             <div class="modal-card">
                 <div class="modal-header">
                     <h3 class="modal-title">添加新账号</h3>
-                    <button class="modal-close" @click="closeAddModal">×</button>
+                    <button class="modal-close" @click="closeAddModal"><AppIcon name="x" :size="18" /></button>
                 </div>
                 <div class="modal-body">
                     <div class="form-group">
@@ -232,7 +233,7 @@ onMounted(() => {
             <div class="modal-card">
                 <div class="modal-header">
                     <h3 class="modal-title">修改密码</h3>
-                    <button class="modal-close" @click="closeEditModal">×</button>
+                    <button class="modal-close" @click="closeEditModal"><AppIcon name="x" :size="18" /></button>
                 </div>
                 <div class="modal-body">
                     <p class="edit-hint">正在修改账号：<strong>{{ editingAccount.username }}</strong></p>
@@ -258,10 +259,10 @@ onMounted(() => {
             <div class="modal-card modal-confirm">
                 <div class="modal-header modal-header-danger">
                     <h3 class="modal-title">确认删除</h3>
-                    <button class="modal-close" @click="closeDeleteConfirm">×</button>
+                    <button class="modal-close" @click="closeDeleteConfirm"><AppIcon name="x" :size="18" /></button>
                 </div>
                 <div class="modal-body confirm-body">
-                    <div class="confirm-icon">⚠️</div>
+                    <div class="confirm-icon"><AppIcon name="alert" :size="44" /></div>
                     <p class="confirm-text">
                         确定要删除账号 <strong>"{{ deletingUsername }}"</strong> 吗？
                     </p>
@@ -733,6 +734,200 @@ onMounted(() => {
     to {
         opacity: 1;
         transform: translateX(-50%) translateY(0) scale(1);
+    }
+}
+
+/* ======== 移动端适配 ======== */
+@media (max-width: 768px) {
+    .page-header {
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 16px;
+        padding-bottom: 12px;
+    }
+
+    .page-title {
+        font-size: 20px;
+    }
+
+    .btn-add {
+        padding: 10px 18px;
+        font-size: 14px;
+    }
+
+    .btn-add-icon {
+        font-size: 18px;
+    }
+
+    .accounts-table-wrapper {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        border-radius: 14px;
+    }
+
+    .accounts-table {
+        min-width: 520px;
+    }
+
+    .accounts-table th,
+    .accounts-table td {
+        padding: 12px 10px;
+    }
+
+    .username-text {
+        font-size: 14px;
+        word-break: break-all;
+    }
+
+    .password-text {
+        font-size: 14px;
+        letter-spacing: 1px;
+    }
+
+    .btn-action {
+        width: 40px;
+        height: 40px;
+    }
+
+    .modal-overlay {
+        padding: 16px 4vw;
+    }
+
+    .modal-card,
+    .modal-confirm {
+        width: 92vw;
+        max-width: 92vw;
+    }
+
+    .modal-header {
+        padding: 16px 18px;
+    }
+
+    .modal-title {
+        font-size: 16px;
+    }
+
+    .modal-close {
+        width: 40px;
+        height: 40px;
+        flex-shrink: 0;
+    }
+
+    .modal-body {
+        padding: 18px 18px;
+    }
+
+    .confirm-body {
+        padding: 24px 18px;
+    }
+
+    .confirm-text {
+        font-size: 15px;
+    }
+
+    .modal-footer {
+        padding: 14px 18px 16px;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+
+    .btn-cancel,
+    .btn-save {
+        flex: 1 1 0;
+        min-width: 0;
+        padding: 10px 12px;
+    }
+
+    .toast {
+        max-width: 92vw;
+        padding: 10px 18px;
+        font-size: 13px;
+        box-sizing: border-box;
+    }
+}
+
+@media (max-width: 480px) {
+    .page-title {
+        font-size: 18px;
+    }
+
+    .btn-add {
+        padding: 9px 14px;
+        font-size: 13px;
+    }
+
+    .accounts-table {
+        min-width: 460px;
+    }
+
+    .accounts-table th {
+        padding: 10px 8px;
+        font-size: 12px;
+    }
+
+    .accounts-table td {
+        padding: 10px 8px;
+    }
+
+    .username-text {
+        font-size: 13px;
+    }
+
+    .password-text {
+        font-size: 13px;
+    }
+
+    .status-tag {
+        padding: 5px 10px;
+        font-size: 11px;
+    }
+
+    .btn-action {
+        width: 36px;
+        height: 36px;
+    }
+
+    .modal-card,
+    .modal-confirm {
+        width: 94vw;
+        max-width: 94vw;
+    }
+
+    .modal-header {
+        padding: 14px 14px;
+    }
+
+    .modal-body {
+        padding: 16px 14px;
+    }
+
+    .confirm-body {
+        padding: 20px 14px;
+    }
+
+    .modal-footer {
+        padding: 12px 14px 14px;
+    }
+
+    .modal-title {
+        font-size: 15px;
+    }
+
+    .form-label {
+        font-size: 13px;
+    }
+
+    .form-input {
+        font-size: 14px;
+        padding: 9px 12px;
+    }
+
+    .confirm-text {
+        font-size: 14px;
+    }
+
+    .confirm-hint {
+        font-size: 12px;
     }
 }
 </style>

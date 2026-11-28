@@ -2,6 +2,7 @@
 import type { Pet } from '@/types'
 import { getGroupColor } from '@/utils/constants/groupColors'
 import { getAttributeIconPath } from '@/utils/constants/attributeIcons'
+import AppIcon from '@/components/ui/AppIcon.vue'
 
 interface Props {
   pet: Pet
@@ -17,13 +18,13 @@ const handleClick = () => {
 </script>
 
 <template>
-  <div class="pet-card" :style="{ animationDelay: (index * 60) + 'ms' }" @click="handleClick">
+  <div class="pet-card" :style="{ animationDelay: (index % 12) * 55 + 'ms' }" @click="handleClick">
     <div class="card-badge" :style="{ background: getGroupColor(pet.group) }">
       {{ pet.group }}
     </div>
     <div class="card-glow"></div>
     <div class="card-image-wrapper">
-      <img :src="pet.image_url" :alt="pet.name" class="pet-image" />
+      <img :src="pet.portrait_url || pet.image_url" :alt="pet.name" class="pet-image" loading="lazy" decoding="async" />
       <div class="image-overlay"></div>
       <div class="image-shine"></div>
     </div>
@@ -40,10 +41,10 @@ const handleClick = () => {
       </div>
       <div class="pet-price">
         <span class="price-label">价格</span>
-        <span class="price-value">{{ pet.price }}</span>
+        <span class="price-value">{{ pet.price > 0 ? pet.price : '—' }}</span>
       </div>
     </div>
-    <div class="card-click-hint">查看详情 →</div>
+    <div class="card-click-hint">查看详情 <AppIcon name="arrow-right" :size="14" /></div>
   </div>
 </template>
 

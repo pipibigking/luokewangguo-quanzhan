@@ -1,3 +1,13 @@
+export interface PetStats {
+  total?: number
+  hp?: number
+  atk?: number
+  matk?: number
+  def?: number
+  mdef?: number
+  spd?: number
+}
+
 export interface Pet {
   id: number
   name: string
@@ -8,6 +18,20 @@ export interface Pet {
   description: string
   abilities: string[]
   stage: string
+  season?: string
+  dex_number?: string
+  source_url?: string
+  portrait_url?: string
+  stats?: PetStats
+  height_weight?: string
+  star_value?: number
+  review_price?: number
+  egg_group?: string
+  category?: string
+  trait_name?: string
+  trait_desc?: string
+  egg_image?: string
+  trait_icon?: string
   is_active: boolean
   sort_order: number
 }
@@ -18,6 +42,8 @@ export interface FilterOptions {
   sortBy: string
   sortOrder: 'asc' | 'desc'
   attribute: string | null
+  season: string | null
+  category: string | null
 }
 
 export interface Announcement {

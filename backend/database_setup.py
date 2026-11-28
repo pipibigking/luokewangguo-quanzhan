@@ -45,7 +45,7 @@ def run_migration():
     if 'pets' in existing_tables:
         cursor.execute("PRAGMA table_info(pets)")
         existing_columns = {row[1] for row in cursor.fetchall()}
-        for col, col_type in [('abilities', "TEXT DEFAULT '[]'"), ('is_active', 'BOOLEAN DEFAULT 1'), ('sort_order', 'INTEGER DEFAULT 0'), ('stage', "VARCHAR(20) DEFAULT 'I阶段'")]:
+        for col, col_type in [('abilities', "TEXT DEFAULT '[]'"), ('is_active', 'BOOLEAN DEFAULT 1'), ('sort_order', 'INTEGER DEFAULT 0'), ('stage', "VARCHAR(20) DEFAULT 'I阶段'"), ('season', "VARCHAR(20) DEFAULT ''"), ('dex_number', "VARCHAR(10) DEFAULT ''"), ('source_url', "VARCHAR(255) DEFAULT ''"), ('portrait_url', "VARCHAR(255) DEFAULT ''"), ('stats', "TEXT DEFAULT '{}'"), ('height_weight', "VARCHAR(50) DEFAULT ''"), ('star_value', 'INTEGER DEFAULT 0'), ('review_price', 'INTEGER DEFAULT 0'), ('egg_group', "VARCHAR(50) DEFAULT ''"), ('category', "VARCHAR(20) DEFAULT '普通精灵'"), ('trait_name', "VARCHAR(50) DEFAULT ''"), ('trait_desc', "TEXT DEFAULT ''"), ('egg_image', "VARCHAR(255) DEFAULT ''"), ('trait_icon', "VARCHAR(255) DEFAULT ''")]:
             if col not in existing_columns:
                 cursor.execute("ALTER TABLE pets ADD COLUMN {} {}".format(col, col_type))
                 print("[迁移] pets 表添加列: {}".format(col))

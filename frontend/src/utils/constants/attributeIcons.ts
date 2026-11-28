@@ -1,5 +1,6 @@
 const ATTRIBUTE_ICON_MAP: Record<string, string> = {
     '普': '普通系',
+    '普通': '普通系',
     '草': '草系',
     '火': '火系',
     '水': '水系',
@@ -16,6 +17,7 @@ const ATTRIBUTE_ICON_MAP: Record<string, string> = {
     '幽': '幽系',
     '恶': '恶系',
     '机': '机械系',
+    '机械': '机械系',
     '幻': '幻系'
 }
 

@@ -41,6 +41,9 @@ function initParticles() {
     if (!ctx) return
 
     let dpr = 1
+    let lastW = 0
+    let lastH = 0
+    let particles: Particle[] = []
 
     const syncCanvasSize = () => {
         if (!canvas) return
@@ -49,8 +52,21 @@ function initParticles() {
         const w = Math.round(rect.width)
         const h = Math.round(rect.height)
         if (w === 0 || h === 0) return
+        const changed = w !== lastW || h !== lastH
+        if (!changed && canvas.width === w * dpr && canvas.height === h * dpr) return
         canvas.width = w * dpr
         canvas.height = h * dpr
+        // 尺寸变化时按比例迁移已有粒子，避免聚集在左上角或比例错乱
+        if (lastW > 0 && lastH > 0 && particles.length && (w !== lastW || h !== lastH)) {
+            const kx = w / lastW
+            const ky = h / lastH
+            for (const p of particles) {
+                p.x *= kx
+                p.y *= ky
+            }
+        }
+        lastW = w
+        lastH = h
     }
 
     const getRect = () => {
@@ -61,6 +77,19 @@ function initParticles() {
 
     syncCanvasSize()
     window.addEventListener('resize', syncCanvasSize)
+
+    // 首屏时 header 的尺寸/字体/背景图加载都会改变 canvas 尺寸，
+    // 用 ResizeObserver 持续同步，修复精灵球首屏被拉伸变形的问题
+    let resizeObserver: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+        resizeObserver = new ResizeObserver(() => syncCanvasSize())
+        resizeObserver.observe(canvas)
+        if (canvas.parentElement) resizeObserver.observe(canvas.parentElement)
+    }
+    const rafSync = requestAnimationFrame(() => {
+        syncCanvasSize()
+        requestAnimationFrame(() => syncCanvasSize())
+    })
 
     const loadedImages: HTMLImageElement[] = []
     let imagesLoaded = 0
@@ -86,17 +115,20 @@ function initParticles() {
     })
 
     function startAnimation() {
+        syncCanvasSize()
         const size = getRect()
-        const particles: Particle[] = []
+        const seedW = size.w || window.innerWidth
+        const seedH = size.h || 360
         const particleCount = 50
+        particles = []
 
         for (let i = 0; i < particleCount; i++) {
             const angle = Math.random() * Math.PI * 2
             const radius = Math.random() * 0.3 + 0.1
 
             particles.push({
-                x: Math.random() * size.w,
-                y: Math.random() * size.h,
+                x: Math.random() * seedW,
+                y: Math.random() * seedH,
                 vx: 0,
                 vy: 0,
                 size: 36,
@@ -227,7 +259,9 @@ function initParticles() {
     }
 
     return () => {
-        window.removeEventListener('resize', () => {})
+        window.removeEventListener('resize', syncCanvasSize)
+        cancelAnimationFrame(rafSync)
+        if (resizeObserver) resizeObserver.disconnect()
         cancelAnimationFrame(animationId)
     }
 }

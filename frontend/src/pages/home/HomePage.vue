@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted, onUnmounted, watch, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import anime from 'animejs'
 import { getPets, getGroups, getSiteConfig, getCachedSiteConfig } from '@/api'
 import type { Pet, FilterOptions } from '@/types'
 import { initGroupColors } from '@/utils/constants/groupColors'
@@ -11,6 +10,7 @@ import MessageModal from '@/components/ui/MessageModal.vue'
 import FilterBar from '@/components/ui/FilterBar.vue'
 import AnnouncementBar from '@/components/ui/AnnouncementBar.vue'
 import HeaderParticles from '@/components/ui/HeaderParticles.vue'
+import AppIcon from '@/components/ui/AppIcon.vue'
 
 const router = useRouter()
 
@@ -54,65 +54,145 @@ const headerBgWrapperStyle = computed(() => {
     }
 })
 
-// ──── 棱镜球 交互（anime.js 驱动物理反馈） ────
+// ──── 棱镜球 交互（弹簧物理 + 边界碰撞 + Canvas 拖尾） ────
 const prismState = reactive({
     following: false,
-    originX: 0,
-    originY: 0,
-    currentX: 0,
-    currentY: 0,
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
     targetX: 0,
     targetY: 0,
-    velocityX: 0,
-    velocityY: 0,
-    rafId: 0,
     rotation: 0,
-    scale: 1,
-    trailDots: [] as { x: number; y: number; age: number; hue: number }[],
-    bounceScale: 1,
-    bouncing: false
+    squash: 1
 })
 
 const PRISM_SIZE = 72
-const ROTATION_SPEED = 360 / 60 // 360°/s at 60fps = 6°/frame
-const FOLLOW_EASE = 0.08
-const BOUNCE_RESTITUTION = 0.6
+const PRISM_HALF = PRISM_SIZE / 2
+const PRISM_STIFFNESS = 0.16
+const PRISM_DAMPING = 0.78
+const PRISM_MAX_VELOCITY = 42
+const PRISM_WALL_RESTITUTION = 0.52
+const PRISM_ROTATION_SPEED = 1.4
+
+let prismRafId = 0
+let prismReturning = false
 let prismOriginalParent: HTMLElement | null = null
-let prismPlaceholder: HTMLElement | null = null
+
+interface TrailDot {
+    x: number
+    y: number
+    age: number
+    life: number
+    hue: number
+    size: number
+}
+
+let trailCanvas: HTMLCanvasElement | null = null
+let trailCtx: CanvasRenderingContext2D | null = null
+let trailDpr = 1
+let trailDots: TrailDot[] = []
+
+function ensureTrailCanvas() {
+    if (trailCanvas) return
+    trailCanvas = document.createElement('canvas')
+    trailCanvas.className = 'prism-trail-canvas'
+    trailCanvas.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:999998;'
+    document.body.appendChild(trailCanvas)
+    trailCtx = trailCanvas.getContext('2d')
+    resizeTrailCanvas()
+    window.addEventListener('resize', resizeTrailCanvas)
+}
+
+function resizeTrailCanvas() {
+    if (!trailCanvas) return
+    trailDpr = window.devicePixelRatio || 1
+    trailCanvas.width = Math.round(window.innerWidth * trailDpr)
+    trailCanvas.height = Math.round(window.innerHeight * trailDpr)
+}
+
+function destroyTrailCanvas() {
+    window.removeEventListener('resize', resizeTrailCanvas)
+    if (trailCanvas) trailCanvas.remove()
+    trailCanvas = null
+    trailCtx = null
+    trailDots = []
+}
+
+function drawTrail(addDot: boolean) {
+    const ctx = trailCtx
+    if (!ctx || !trailCanvas) return
+
+    if (addDot) {
+        trailDots.push({
+            x: prismState.x,
+            y: prismState.y,
+            age: 0,
+            life: 34,
+            hue: (prismState.rotation * 2 + 190) % 360,
+            size: 9 + Math.random() * 5
+        })
+        if (trailDots.length > 64) trailDots.shift()
+    }
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, trailCanvas.width, trailCanvas.height)
+    ctx.setTransform(trailDpr, 0, 0, trailDpr, 0, 0)
+    ctx.globalCompositeOperation = 'lighter'
+
+    const alive: TrailDot[] = []
+    for (const dot of trailDots) {
+        dot.age++
+        const t = dot.age / dot.life
+        if (t >= 1) continue
+        alive.push(dot)
+        const alpha = (1 - t) * 0.55
+        const radius = dot.size * (1 - t * 0.6)
+        const grad = ctx.createRadialGradient(dot.x, dot.y, 0, dot.x, dot.y, radius)
+        grad.addColorStop(0, `hsla(${dot.hue}, 95%, 78%, ${alpha})`)
+        grad.addColorStop(0.55, `hsla(${dot.hue}, 92%, 62%, ${alpha * 0.55})`)
+        grad.addColorStop(1, `hsla(${dot.hue}, 90%, 55%, 0)`)
+        ctx.fillStyle = grad
+        ctx.beginPath()
+        ctx.arc(dot.x, dot.y, radius, 0, Math.PI * 2)
+        ctx.fill()
+    }
+    trailDots = alive
+    ctx.globalCompositeOperation = 'source-over'
+}
 
 function onPrismBallClick(e: MouseEvent) {
     e.stopPropagation()
+    // 纯触屏设备没有鼠标跟随，保持静态展示
+    if (window.matchMedia('(hover: none)').matches) return
     if (prismState.following) {
         prismReturnHome()
-    } else {
+    } else if (!prismReturning) {
         prismStartFollow()
     }
 }
 
 function prismStartFollow() {
     const el = prismBallRef.value
-    if (!el) return
+    if (!el || prismState.following) return
 
     const rect = el.getBoundingClientRect()
-    prismState.originX = rect.left + rect.width / 2
-    prismState.originY = rect.top + rect.height / 2
-    prismState.currentX = prismState.originX
-    prismState.currentY = prismState.originY
-    prismState.targetX = prismState.originX
-    prismState.targetY = prismState.originY
-    prismState.velocityX = 0
-    prismState.velocityY = 0
-    prismState.following = true
+    prismState.x = rect.left + rect.width / 2
+    prismState.y = rect.top + rect.height / 2
+    prismState.targetX = prismState.x
+    prismState.targetY = prismState.y
+    prismState.vx = 0
+    prismState.vy = 0
     prismState.rotation = 0
-    prismState.trailDots = []
-    prismState.bounceScale = 1
-    prismState.bouncing = false
+    prismState.squash = 0.72
+    prismState.following = true
+    prismReturning = false
 
-    // 用占位元素保持 header 布局不变
-    prismPlaceholder = document.createElement('div')
-    prismPlaceholder.id = 'prism-placeholder'
-    prismPlaceholder.style.cssText = `width:${PRISM_SIZE}px;height:${PRISM_SIZE}px;margin-bottom:8px;visibility:hidden;`
-    el.parentNode!.insertBefore(prismPlaceholder, el)
+    // 占位元素保持 header 布局不变
+    const placeholder = document.createElement('div')
+    placeholder.id = 'prism-placeholder'
+    placeholder.style.cssText = `width:${rect.width}px;height:${rect.height}px;margin-bottom:8px;visibility:hidden;pointer-events:none;`
+    el.parentNode!.insertBefore(placeholder, el)
 
     // 把球从 header 移到 body，突破 overflow:hidden 裁剪
     prismOriginalParent = el.parentNode as HTMLElement
@@ -120,202 +200,213 @@ function prismStartFollow() {
 
     el.style.animation = 'none'
     el.style.position = 'fixed'
+    el.style.left = '0'
+    el.style.top = '0'
+    el.style.width = PRISM_SIZE + 'px'
+    el.style.height = PRISM_SIZE + 'px'
+    el.style.margin = '0'
     el.style.zIndex = '999999'
     el.style.pointerEvents = 'auto'
-    el.style.margin = '0'
-    el.style.left = (prismState.originX - PRISM_SIZE / 2) + 'px'
-    el.style.top = (prismState.originY - PRISM_SIZE / 2) + 'px'
-    el.style.filter = 'none'
+    el.style.cursor = 'grab'
+    el.style.transformOrigin = 'center center'
+    el.style.filter = 'drop-shadow(0 10px 26px rgba(56, 189, 248, 0.5))'
 
-    // anime.js 弹性缩放入场
-    prismState.scale = 1
-    anime({
-        targets: prismState,
-        scale: 1.15,
-        duration: 400,
-        easing: 'easeOutBack(1.5)'
-    })
+    ensureTrailCanvas()
+    window.addEventListener('pointermove', prismOnPointerMove, { passive: true })
+    document.addEventListener('pointerdown', prismOnDocPointerDown)
 
-    window.addEventListener('mousemove', prismOnMouseMove)
-    document.addEventListener('mousedown', prismOnDocClick)
-    prismAnimate()
+    prismRafId = requestAnimationFrame(prismFrame)
 }
 
-function prismOnMouseMove(e: MouseEvent) {
-    prismState.targetX = e.clientX
-    prismState.targetY = e.clientY
+function prismOnPointerMove(e: PointerEvent) {
+    prismState.targetX = Math.min(window.innerWidth - PRISM_HALF, Math.max(PRISM_HALF, e.clientX))
+    prismState.targetY = Math.min(window.innerHeight - PRISM_HALF, Math.max(PRISM_HALF, e.clientY))
 }
 
-function prismOnDocClick(e: MouseEvent) {
+function prismOnDocPointerDown(e: PointerEvent) {
     const el = prismBallRef.value
     if (!el || !prismState.following) return
     if (el.contains(e.target as Node)) return
     prismReturnHome()
 }
 
-function prismAnimate() {
-    if (!prismState.following) return
-
-    const prevX = prismState.currentX
-    const prevY = prismState.currentY
-
-    const dx = prismState.targetX - prismState.currentX
-    const dy = prismState.targetY - prismState.currentY
-    prismState.velocityX = dx * FOLLOW_EASE
-    prismState.velocityY = dy * FOLLOW_EASE
-    prismState.currentX += prismState.velocityX
-    prismState.currentY += prismState.velocityY
-
-    // 边界碰撞检测
-    const halfSize = PRISM_SIZE / 2
-    const winW = window.innerWidth
-    const winH = window.innerHeight
-    let bounced = false
-
-    if (prismState.currentX - halfSize < 0) {
-        prismState.currentX = halfSize
-        prismState.velocityX = Math.abs(prismState.velocityX) * BOUNCE_RESTITUTION
-        prismState.targetX = halfSize + 20
-        bounced = true
-    } else if (prismState.currentX + halfSize > winW) {
-        prismState.currentX = winW - halfSize
-        prismState.velocityX = -Math.abs(prismState.velocityX) * BOUNCE_RESTITUTION
-        prismState.targetX = winW - halfSize - 20
-        bounced = true
-    }
-
-    if (prismState.currentY - halfSize < 0) {
-        prismState.currentY = halfSize
-        prismState.velocityY = Math.abs(prismState.velocityY) * BOUNCE_RESTITUTION
-        prismState.targetY = halfSize + 20
-        bounced = true
-    } else if (prismState.currentY + halfSize > winH) {
-        prismState.currentY = winH - halfSize
-        prismState.velocityY = -Math.abs(prismState.velocityY) * BOUNCE_RESTITUTION
-        prismState.targetY = winH - halfSize - 20
-        bounced = true
-    }
-
-    if (bounced && !prismState.bouncing) {
-        prismState.bouncing = true
-        prismState.bounceScale = 0.8
-        anime({
-            targets: prismState,
-            bounceScale: 1,
-            duration: 500,
-            easing: 'spring(1, 80, 12, 0)',
-            complete: () => { prismState.bouncing = false }
-        })
-    }
-
-    // 持续旋转：360°/s
-    prismState.rotation = (prismState.rotation + ROTATION_SPEED) % 360
-
-    const el = prismBallRef.value
-    if (el) {
-        el.style.left = (prismState.currentX - PRISM_SIZE / 2) + 'px'
-        el.style.top = (prismState.currentY - PRISM_SIZE / 2) + 'px'
-        el.style.transform = `scale(${prismState.scale * prismState.bounceScale}) rotate(${prismState.rotation}deg)`
-        el.style.filter = 'none'
-    }
-
-    // 拖尾粒子
-    const moveDx = prismState.currentX - prevX
-    const moveDy = prismState.currentY - prevY
-    if (Math.abs(moveDx) > 1 || Math.abs(moveDy) > 1) {
-        prismState.trailDots.push({
-            x: prismState.currentX,
-            y: prismState.currentY,
-            age: 0,
-            hue: (prismState.rotation / 360 * 360) % 360
-        })
-    }
-    if (prismState.trailDots.length > 45) {
-        prismState.trailDots.shift()
-    }
-    prismRenderTrail()
-
-    prismState.rafId = requestAnimationFrame(prismAnimate)
+// 碰撞时压扁
+function prismImpact(strength: number) {
+    const squash = Math.min(0.34, 0.06 + strength * 0.02)
+    prismState.squash = Math.min(prismState.squash, 1 - squash)
 }
 
-function prismRenderTrail() {
-    document.querySelectorAll('.prism-trail').forEach(el => el.remove())
+function prismFrame() {
+    if (!prismState.following) return
 
-    prismState.trailDots.forEach((dot) => {
-        dot.age++
-        const opacity = Math.max(0, 1 - dot.age / 35)
-        const size = Math.max(3, 14 - dot.age * 0.28)
-        if (opacity <= 0) return
+    const dx = prismState.targetX - prismState.x
+    const dy = prismState.targetY - prismState.y
+    prismState.vx = (prismState.vx + dx * PRISM_STIFFNESS) * PRISM_DAMPING
+    prismState.vy = (prismState.vy + dy * PRISM_STIFFNESS) * PRISM_DAMPING
 
-        const d = document.createElement('div')
-        d.className = 'prism-trail'
-        d.style.cssText = `
-            position:fixed;z-index:999998;pointer-events:none;
-            width:${size}px;height:${size}px;border-radius:50%;
-            background:hsla(${dot.hue},90%,65%,${opacity});
-            box-shadow:0 0 ${size * 2}px hsla(${dot.hue},80%,55%,${opacity * 0.7});
-            left:${dot.x - size / 2}px;top:${dot.y - size / 2}px;
-        `
-        document.body.appendChild(d)
-    })
+    const speed = Math.hypot(prismState.vx, prismState.vy)
+    if (speed > PRISM_MAX_VELOCITY) {
+        const k = PRISM_MAX_VELOCITY / speed
+        prismState.vx *= k
+        prismState.vy *= k
+    }
 
-    prismState.trailDots = prismState.trailDots.filter(d => d.age < 35)
+    prismState.x += prismState.vx
+    prismState.y += prismState.vy
+
+    // 视口边界碰撞：位置钳制 + 速度反弹
+    const maxX = window.innerWidth - PRISM_HALF
+    const maxY = window.innerHeight - PRISM_HALF
+
+    if (prismState.x < PRISM_HALF) {
+        prismState.x = PRISM_HALF
+        if (prismState.vx < 0) {
+            prismImpact(Math.abs(prismState.vx))
+            prismState.vx = -prismState.vx * PRISM_WALL_RESTITUTION
+        }
+    } else if (prismState.x > maxX) {
+        prismState.x = maxX
+        if (prismState.vx > 0) {
+            prismImpact(Math.abs(prismState.vx))
+            prismState.vx = -prismState.vx * PRISM_WALL_RESTITUTION
+        }
+    }
+
+    if (prismState.y < PRISM_HALF) {
+        prismState.y = PRISM_HALF
+        if (prismState.vy < 0) {
+            prismImpact(Math.abs(prismState.vy))
+            prismState.vy = -prismState.vy * PRISM_WALL_RESTITUTION
+        }
+    } else if (prismState.y > maxY) {
+        prismState.y = maxY
+        if (prismState.vy > 0) {
+            prismImpact(Math.abs(prismState.vy))
+            prismState.vy = -prismState.vy * PRISM_WALL_RESTITUTION
+        }
+    }
+
+    prismState.rotation = (prismState.rotation + PRISM_ROTATION_SPEED + prismState.vx * 0.35) % 360
+    prismState.squash += (1 - prismState.squash) * 0.14
+
+    applyPrismTransform()
+    drawTrail(true)
+
+    prismRafId = requestAnimationFrame(prismFrame)
+}
+
+function applyPrismTransform() {
+    const el = prismBallRef.value
+    if (!el) return
+    const stretch = (1 - prismState.squash) * 0.9
+    const scaleX = 1 + stretch * 0.45
+    const scaleY = 1 - stretch * 0.45
+    el.style.transform =
+        `translate3d(${prismState.x - PRISM_HALF}px, ${prismState.y - PRISM_HALF}px, 0) ` +
+        `scale(${scaleX}, ${scaleY}) rotate(${prismState.rotation}deg)`
 }
 
 function prismReturnHome() {
-    prismState.following = false
-    window.removeEventListener('mousemove', prismOnMouseMove)
-    document.removeEventListener('mousedown', prismOnDocClick)
-    cancelAnimationFrame(prismState.rafId)
-
-    document.querySelectorAll('.prism-trail').forEach(el => el.remove())
-    prismState.trailDots = []
-
     const el = prismBallRef.value
-    if (!el) return
+    if (!el || !prismState.following || prismReturning) return
 
-    prismState.targetX = prismState.originX
-    prismState.targetY = prismState.originY
+    prismState.following = false
+    prismReturning = true
+    window.removeEventListener('pointermove', prismOnPointerMove)
+    document.removeEventListener('pointerdown', prismOnDocPointerDown)
+    cancelAnimationFrame(prismRafId)
 
-    anime({
-        targets: prismState,
-        currentX: prismState.originX,
-        currentY: prismState.originY,
-        rotation: 0,
-        scale: 1,
-        duration: 700,
-        easing: 'easeOutCubic',
-        update: () => {
-            if (!el) return
-            el.style.left = (prismState.currentX - PRISM_SIZE / 2) + 'px'
-            el.style.top = (prismState.currentY - PRISM_SIZE / 2) + 'px'
-            el.style.transform = `scale(${prismState.scale}) rotate(${prismState.rotation}deg)`
-            el.style.filter = 'none'
-        },
-        complete: () => {
-            el.style.position = ''
-            el.style.zIndex = ''
-            el.style.left = ''
-            el.style.top = ''
-            el.style.margin = ''
-            el.style.transform = ''
-            el.style.filter = ''
-            el.style.transition = ''
-            el.style.animation = ''
+    const placeholder = document.getElementById('prism-placeholder')
+    const homeRect = placeholder?.getBoundingClientRect()
+    const header = document.querySelector('.app-header') as HTMLElement | null
+    const headerRect = header?.getBoundingClientRect()
+    const headerVisible = headerRect
+        ? headerRect.bottom > 16 && headerRect.top < window.innerHeight
+        : true
 
-            // 把球从 body 移回 header 原位，再删除占位元素
-            const placeholder = document.getElementById('prism-placeholder')
-            if (prismOriginalParent && placeholder) {
-                prismOriginalParent.insertBefore(el, placeholder)
-                prismOriginalParent = null
-            } else if (prismOriginalParent) {
-                prismOriginalParent.appendChild(el)
-                prismOriginalParent = null
-            }
-            if (placeholder) placeholder.remove()
-            prismPlaceholder = null
+    const startX = prismState.x
+    const startY = prismState.y
+    const startRot = prismState.rotation
+
+    // header 不可见时：直接从屏幕最上方飞出，再瞬间归位
+    const endX = headerVisible && homeRect ? homeRect.left + homeRect.width / 2 : startX
+    const endY = headerVisible && homeRect ? homeRect.top + homeRect.height / 2 : -PRISM_SIZE * 1.2
+    const arcLift = headerVisible ? 70 : 0
+    const duration = headerVisible ? 620 : 380
+    const startTime = performance.now()
+
+    const finish = () => {
+        el.style.position = ''
+        el.style.left = ''
+        el.style.top = ''
+        el.style.width = ''
+        el.style.height = ''
+        el.style.margin = ''
+        el.style.zIndex = ''
+        el.style.transform = ''
+        el.style.transformOrigin = ''
+        el.style.filter = ''
+        el.style.cursor = ''
+        el.style.pointerEvents = ''
+        el.style.animation = ''
+
+        const ph = document.getElementById('prism-placeholder')
+        if (prismOriginalParent && ph) {
+            prismOriginalParent.insertBefore(el, ph)
+        } else if (prismOriginalParent) {
+            prismOriginalParent.appendChild(el)
         }
-    })
+        if (ph) ph.remove()
+        prismOriginalParent = null
+        prismState.rotation = 0
+        prismState.squash = 1
+        prismReturning = false
+        // 拖尾淡出清空
+        prismFadeTrail()
+    }
+
+    const step = (now: number) => {
+        const t = Math.min(1, (now - startTime) / duration)
+        const eased = 1 - Math.pow(1 - t, 3)
+        prismState.x = startX + (endX - startX) * eased
+        prismState.y = startY + (endY - startY) * eased - Math.sin(t * Math.PI) * arcLift
+        prismState.rotation = startRot * (1 - eased)
+        prismState.squash = 1 + Math.sin(t * Math.PI) * 0.08
+
+        const stretch = (1 - prismState.squash) * 0.9
+        el.style.transform =
+            `translate3d(${prismState.x - PRISM_HALF}px, ${prismState.y - PRISM_HALF}px, 0) ` +
+            `scale(${1 + stretch * 0.45}, ${1 - stretch * 0.45}) rotate(${prismState.rotation}deg)`
+
+        trailDots.forEach(d => { d.age += 2 })
+        drawTrail(false)
+
+        if (t < 1) {
+            requestAnimationFrame(step)
+        } else {
+            finish()
+        }
+    }
+
+    requestAnimationFrame(step)
+}
+
+function prismFadeTrail() {
+    if (!trailCtx || !trailCanvas) {
+        destroyTrailCanvas()
+        return
+    }
+    const fade = () => {
+        if (!trailCanvas) return
+        trailDots.forEach(d => { d.age += 3 })
+        drawTrail(false)
+        if (trailDots.length === 0) {
+            destroyTrailCanvas()
+        } else {
+            requestAnimationFrame(fade)
+        }
+    }
+    requestAnimationFrame(fade)
 }
 
 /* ======== 背景粒子连线网络 ======== */
@@ -575,18 +666,18 @@ const filterOptions = reactive<FilterOptions>({
   search: '',
   sortBy: 'sort_order',
   sortOrder: 'asc',
-  attribute: null
+  attribute: null,
+  season: null,
+  category: null
+})
+
+const seasons = computed(() => {
+  const set = new Set<string>()
+  pets.value.forEach(p => { if (p.season) set.add(p.season) })
+  return Array.from(set).sort()
 })
 
 const titleText = '笑笑&屁屁-洛克王国世界'
-const titleChars = ref<{ char: string; delay: number }[]>([])
-
-function initializeTitleChars() {
-  titleChars.value = titleText.split('').map((char, index) => ({
-    char: char === ' ' ? '\u00A0' : char,
-    delay: index * 0.08
-  }))
-}
 
 const filteredPets = computed(() => {
   let result = [...pets.value]
@@ -606,6 +697,14 @@ const filteredPets = computed(() => {
     result = result.filter(pet => 
       pet.attributes && filterOptions.attribute && pet.attributes.includes(filterOptions.attribute)
     )
+  }
+
+  if (filterOptions.season) {
+    result = result.filter(pet => pet.season === filterOptions.season)
+  }
+
+  if (filterOptions.category) {
+    result = result.filter(pet => (pet.category || '普通精灵') === filterOptions.category)
   }
   
   if (filterOptions.sortBy === 'price') {
@@ -628,6 +727,21 @@ const filteredPets = computed(() => {
   
   return result
 })
+
+// 分批渲染，避免一次挂载上百张卡片造成卡顿
+const PAGE_SIZE = 72
+const visibleCount = ref(PAGE_SIZE)
+const visiblePets = computed(() => filteredPets.value.slice(0, visibleCount.value))
+const hasMorePets = computed(() => visibleCount.value < filteredPets.value.length)
+
+watch(
+  () => [filterOptions.group, filterOptions.search, filterOptions.attribute, filterOptions.season, filterOptions.category, filterOptions.sortBy, filterOptions.sortOrder],
+  () => { visibleCount.value = PAGE_SIZE }
+)
+
+function loadMorePets() {
+  visibleCount.value += PAGE_SIZE
+}
 
 async function loadPets() {
   loading.value = true
@@ -677,7 +791,6 @@ watch(filterOptions, () => {
 }, { deep: true })
 
 onMounted(async () => {
-  initializeTitleChars()
   initBgCanvas()
   initHeaderSnow()
   await initGroupColors()
@@ -687,6 +800,14 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  if (prismState.following) {
+    prismState.following = false
+    window.removeEventListener('pointermove', prismOnPointerMove)
+    document.removeEventListener('pointerdown', prismOnDocPointerDown)
+    cancelAnimationFrame(prismRafId)
+  }
+  if (prismReturning) prismReturning = false
+  destroyTrailCanvas()
   destroyBg()
   destroyHeaderSnow()
 })
@@ -696,7 +817,7 @@ onUnmounted(() => {
   <div class="app-container">
     <!-- Canvas 粒子连线网络背景 -->
     <canvas ref="canvasBgRef" class="particle-canvas-bg"></canvas>
-    
+
     <!-- 顶部标题 -->
     <header class="app-header">
       <div v-if="headerBgUrl" class="header-bg-wrapper" :style="headerBgWrapperStyle">
@@ -707,15 +828,7 @@ onUnmounted(() => {
       <div class="header-content">
         <img ref="prismBallRef" class="title-icon" :src="titleIconSrc" alt="棱镜球" @click="onPrismBallClick" />
         <h1 class="header-title">
-          <span 
-            v-for="(item, index) in titleChars" 
-            :key="index" 
-            class="title-char"
-            :data-char="item.char"
-            :style="{ animationDelay: item.delay + 's' }"
-          >
-            {{ item.char }}
-          </span>
+          <span class="title-text">{{ titleText }}</span>
         </h1>
         <p class="header-subtitle">精灵图鉴</p>
       </div>
@@ -731,6 +844,7 @@ onUnmounted(() => {
       <div class="filter-wrapper">
         <FilterBar
           :groups="groups"
+          :seasons="seasons"
           :filter-options="filterOptions"
           @update:filter-options="(options) => Object.assign(filterOptions, options)"
         />
@@ -757,7 +871,7 @@ onUnmounted(() => {
       <!-- 精灵卡片网格 -->
       <transition-group name="pets-list" tag="div" v-else class="pets-grid">
         <PetCard
-          v-for="(pet, index) in filteredPets"
+          v-for="(pet, index) in visiblePets"
           :key="pet.id"
           :pet="pet"
           :index="index"
@@ -766,16 +880,23 @@ onUnmounted(() => {
         />
       </transition-group>
 
+      <div v-if="hasMorePets" class="load-more-wrap">
+        <button class="load-more-btn" @click="loadMorePets">
+          加载更多精灵
+          <span class="load-more-count">{{ visiblePets.length }} / {{ filteredPets.length }}</span>
+        </button>
+      </div>
+
       <!-- 浮动按钮组 -->
     </main>
 
     <!-- 浮动按钮组（放在根层级，避免被footer遮挡） -->
     <div v-show="!showMessageModal" class="float-btn-group">
       <button class="float-msg-btn" @click="showMessageModal = true" title="留言板">
-        <span class="float-msg-icon">💬</span>
+        <span class="float-msg-icon"><AppIcon name="chat" :size="26" /></span>
       </button>
       <button class="admin-entry" @click="goToAdmin" title="管理后台">
-        <span class="admin-entry-icon">⚙️</span>
+        <span class="admin-entry-icon"><AppIcon name="gear" :size="24" /></span>
       </button>
     </div>
 
@@ -830,6 +951,8 @@ body {
   pointer-events: none;
   z-index: 0;
 }
+
+/* ======== 标题动效（整体单层动画，GPU 合成） ======== */
 
 /* Header 雪花画布 */
 .snow-canvas {
@@ -956,121 +1079,59 @@ body {
   opacity: 1;
 }
 
-.title-char {
-  display: inline-block;
+.title-text {
   position: relative;
+  display: inline-block;
   font-family: 'Ma Shan Zheng', 'ZCOOL KuaiLe', 'Noto Serif SC', cursive, sans-serif;
   font-weight: 700;
-  font-size: 68px;
-  letter-spacing: 4px;
-  color: #ffffff;
-  opacity: 0;
-  transform: translateY(40px) scale(0.6);
-  animation: charRevealSpring 0.9s cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
-  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1),
-              letter-spacing 0.5s cubic-bezier(0.16, 1, 0.3, 1),
-              filter 0.5s cubic-bezier(0.16, 1, 0.3, 1),
-              text-shadow 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+  font-size: 64px;
+  letter-spacing: 6px;
+  line-height: 1.2;
+  white-space: nowrap;
+  background: linear-gradient(180deg, #ffffff 0%, #eefaff 58%, #bfe9ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: #fff;
+  filter: drop-shadow(0 6px 22px rgba(3, 20, 40, 0.45));
+  transform: translate3d(0, 0, 0);
   will-change: transform;
+  animation: titleReveal 0.85s cubic-bezier(0.16, 1, 0.3, 1) both,
+             titleFloat 7s ease-in-out 0.9s infinite;
   cursor: default;
 }
 
-.title-char::before {
-  content: attr(data-char);
-  position: absolute;
-  top: 0;
-  left: 0;
-  color: transparent;
-  background: linear-gradient(135deg,
-    rgba(6, 182, 212, 0.5) 0%,
-    rgba(56, 189, 248, 0.4) 25%,
-    rgba(168, 85, 247, 0.5) 50%,
-    rgba(236, 72, 153, 0.4) 75%,
-    rgba(6, 182, 212, 0.45) 100%);
-  background-clip: text;
-  -webkit-background-clip: text;
-  filter: blur(8px);
-  opacity: 0;
-  transition: opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1),
-              filter 0.5s cubic-bezier(0.16, 1, 0.3, 1);
-  pointer-events: none;
-  z-index: -1;
-}
-
-.title-char::selection,
+.title-text::selection,
 .header-title::selection {
   color: #ffffff;
   background: rgba(6, 182, 212, 0.25);
 }
 
-@keyframes charRevealSpring {
+@keyframes titleReveal {
   0% {
     opacity: 0;
-    transform: translateY(40px) scale(0.6);
+    transform: translate3d(0, 22px, 0) scale(0.94);
   }
-  55% {
+  60% {
     opacity: 1;
-    transform: translateY(-10px) scale(1.1);
-  }
-  75% {
-    transform: translateY(4px) scale(0.97);
+    transform: translate3d(0, -4px, 0) scale(1.015);
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
-/* ======== GSAP风格丝滑悬浮动画 ======== */
-
-.header-title:hover .title-char {
-  transform: translateY(-4px) scale(1.04);
-  letter-spacing: 6px;
+@keyframes titleFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
 }
 
-.header-title:hover {
-  filter: drop-shadow(0 0 20px rgba(6, 182, 212, 0.2))
-          drop-shadow(0 0 40px rgba(168, 85, 247, 0.15))
-          drop-shadow(0 0 60px rgba(236, 72, 153, 0.1));
-}
-
-/* 单个字符悬浮 - 使用GSAP风格的power3.out曲线 */
-.title-char:hover {
-  transform: translateY(-10px) scale(1.12) !important;
-  letter-spacing: 8px !important;
-  text-shadow:
-    0 0 20px rgba(6, 182, 212, 0.6),
-    0 0 40px rgba(56, 189, 248, 0.4),
-    0 0 60px rgba(168, 85, 247, 0.3),
-    0 0 80px rgba(236, 72, 153, 0.2);
-  filter: drop-shadow(0 0 8px rgba(6, 182, 212, 0.5))
-          drop-shadow(0 0 20px rgba(168, 85, 247, 0.35));
-}
-
-.title-char:hover::before {
-  opacity: 0.85;
-  filter: blur(10px);
-}
-
-/* 相邻字符的联动效果 - 营造波浪感 */
-.title-char:has(+ .title-char:hover),
-.title-char:hover + .title-char {
-  transform: translateY(-4px) scale(1.06) !important;
-  letter-spacing: 6px !important;
-  text-shadow:
-    0 0 12px rgba(6, 182, 212, 0.35),
-    0 0 24px rgba(168, 85, 247, 0.2);
-}
-
-/* 次相邻字符的轻微联动 */
-.title-char:has(+ .title-char + .title-char:hover),
-.title-char:hover + .title-char + .title-char {
-  transform: translateY(-1px) scale(1.02) !important;
-  text-shadow:
-    0 0 8px rgba(6, 182, 212, 0.2);
-}
-
-/* 标题整体光晕层 */
+/* 整体光晕层 */
 .header-title::after {
   content: '';
   position: absolute;
@@ -1092,18 +1153,9 @@ body {
   opacity: 1;
 }
 
-/* 光晕呼吸动画 */
-@keyframes glowPulse {
-  0%, 100% {
-    opacity: 0.6;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-.title-char:hover::before {
-  animation: glowPulse 2s ease-in-out infinite;
+.header-title:hover .title-text {
+  filter: drop-shadow(0 0 16px rgba(125, 211, 252, 0.55))
+          drop-shadow(0 6px 22px rgba(3, 20, 40, 0.45));
 }
 
 .header-subtitle {
@@ -1257,6 +1309,41 @@ body {
   position: relative;
 }
 
+.load-more-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 34px;
+}
+
+.load-more-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 30px;
+  border-radius: 999px;
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  background: rgba(255, 255, 255, 0.92);
+  color: #1d4ed8;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 10px 26px rgba(30, 64, 175, 0.14);
+  transition: transform 0.22s ease, box-shadow 0.22s ease, background 0.22s ease;
+}
+
+.load-more-btn:hover {
+  transform: translateY(-2px);
+  background: #ffffff;
+  box-shadow: 0 14px 32px rgba(30, 64, 175, 0.2);
+}
+
+.load-more-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Transition group animations */
 .pets-list-enter-active,
 .pets-list-leave-active {
@@ -1340,6 +1427,9 @@ body {
 .admin-entry-icon {
   font-size: 18px;
   line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 /* ======== 浮动按钮组 ======== */
@@ -1400,6 +1490,9 @@ body {
 .float-msg-icon {
   font-size: 26px;
   line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   animation: iconBounce 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
@@ -1426,8 +1519,9 @@ body {
     letter-spacing: 6px;
   }
 
-  .title-char {
-    font-size: 52px;
+  .title-text {
+    font-size: 42px;
+    letter-spacing: 4px;
   }
 
   .header-subtitle {
@@ -1450,8 +1544,8 @@ body {
     letter-spacing: 4px;
   }
 
-  .title-char {
-    font-size: 34px;
+  .title-text {
+    font-size: 28px;
     letter-spacing: 2px;
   }
 
@@ -1531,8 +1625,8 @@ body {
     letter-spacing: 2px;
   }
 
-  .title-char {
-    font-size: 26px;
+  .title-text {
+    font-size: 22px;
     letter-spacing: 1px;
   }
 

@@ -127,7 +127,7 @@ onMounted(async () => {
     border-radius: 14px;
     overflow: hidden;
     transition: all 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-    max-width: 900px;
+    max-width: 1400px;
     margin: 0 auto 32px auto;
     z-index: 1;
     animation: barIn 0.7s cubic-bezier(0.34, 1.56, 0.64, 1);

@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue'
 import { getAnnouncement, updateAnnouncement, getSiteConfig, updateSiteConfig } from '@/api'
 import type { Announcement } from '@/types'
 import { createParticleBurst } from '@/utils/helpers/particleEffect'
+import AppIcon from '@/components/ui/AppIcon.vue'
 
 const content = ref('')
 const loading = ref(true)
@@ -267,7 +268,7 @@ onMounted(() => {
 
         <Transition name="toast">
             <div v-if="showToast" class="toast-bar">
-                <span class="toast-icon">✅</span>
+                <span class="toast-icon"><AppIcon name="check" :size="18" /></span>
                 <span>{{ toastMessage }}</span>
             </div>
         </Transition>
@@ -757,10 +758,157 @@ onMounted(() => {
         grid-template-columns: 1fr;
     }
 
+    .page-header {
+        gap: 8px;
+        margin-bottom: 20px;
+        padding-bottom: 12px;
+    }
+
+    .page-title {
+        font-size: 20px;
+    }
+
+    .panel-label {
+        font-size: 13px;
+        padding: 6px 12px;
+        margin-bottom: 10px;
+    }
+
+    .editor-textarea {
+        min-height: 200px;
+        padding: 14px;
+        font-size: 14px;
+        line-height: 1.7;
+    }
+
+    .editor-actions {
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 12px;
+    }
+
+    .char-count {
+        font-size: 12px;
+        padding: 5px 12px;
+    }
+
+    .save-button {
+        min-width: 0;
+        padding: 10px 18px;
+        font-size: 13px;
+    }
+
+    .info-panel {
+        gap: 12px;
+    }
+
+    .info-header {
+        padding: 12px 14px;
+        font-size: 14px;
+    }
+
+    .info-body {
+        padding: 12px 14px;
+    }
+
+    .info-table td {
+        padding: 8px 0;
+        font-size: 13px;
+    }
+
+    .info-label {
+        width: 68px;
+    }
+
+    .info-value {
+        word-break: break-word;
+    }
+
+    .info-input {
+        font-size: 13px;
+    }
+
+    .tech-stack {
+        font-size: 12px;
+    }
+
+    .info-actions {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .btn-edit,
+    .btn-save-info,
+    .btn-reset,
+    .btn-cancel {
+        flex: 1 1 auto;
+        min-width: 0;
+        padding: 10px 14px;
+        font-size: 13px;
+    }
+
     .toast-bar {
         top: 16px;
         padding: 12px 24px;
         font-size: 14px;
+        max-width: 92vw;
+        white-space: normal;
+        text-align: center;
+        box-sizing: border-box;
+    }
+}
+
+@media (max-width: 480px) {
+    .page-title {
+        font-size: 18px;
+    }
+
+    .page-meta {
+        font-size: 12px;
+    }
+
+    .editor-textarea {
+        min-height: 170px;
+        padding: 12px;
+        font-size: 13px;
+    }
+
+    .save-button {
+        padding: 9px 14px;
+        font-size: 12px;
+    }
+
+    .info-header {
+        padding: 10px 12px;
+        font-size: 13px;
+    }
+
+    .info-body {
+        padding: 10px 12px;
+    }
+
+    .info-label {
+        width: 56px;
+        font-size: 12px;
+    }
+
+    .info-table td {
+        font-size: 12px;
+    }
+
+    .btn-edit,
+    .btn-save-info,
+    .btn-reset,
+    .btn-cancel {
+        padding: 9px 10px;
+        font-size: 12px;
+    }
+
+    .toast-bar {
+        top: 12px;
+        padding: 10px 16px;
+        font-size: 13px;
+        gap: 8px;
     }
 }
 </style>

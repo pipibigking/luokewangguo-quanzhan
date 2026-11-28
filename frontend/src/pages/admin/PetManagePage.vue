@@ -2,14 +2,16 @@
 import { ref, reactive, onMounted, onUnmounted, watch, computed, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getPets, getGroups, createPet, updatePet, deletePet, togglePetActive, batchActivatePets, batchDeactivatePets, renameGroup, batchUpdateSortOrder, uploadImage } from '@/api'
+import Sortable from 'sortablejs'
 import type { Pet } from '@/types'
 import { getGroupColor as getGroupColorUtil, saveGroupColor, initGroupColors } from '@/utils/constants/groupColors'
 import { getAttributeIconPath } from '@/utils/constants/attributeIcons'
+import AppIcon from '@/components/ui/AppIcon.vue'
 
 const route = useRoute()
 const router = useRouter()
 
-const ATTRIBUTES = ['普', '草', '火', '水', '光', '地', '冰', '龙', '电', '毒', '虫', '武', '翼', '萌', '幽', '恶', '机', '幻']
+const ATTRIBUTES = ['普通', '草', '火', '水', '光', '地', '冰', '龙', '电', '毒', '虫', '武', '翼', '萌', '幽', '恶', '机械', '幻']
 
 // 移动端检测
 const isMobile = ref(false)
@@ -46,6 +48,9 @@ interface PetFormData {
     description: string
     abilities: string[]
     stage: string
+    season: string
+    dex_number: string
+    category: string
     is_active: boolean
     is_custom_group: boolean
     custom_group: string
@@ -61,6 +66,9 @@ const emptyForm = (): PetFormData => ({
     description: '',
     abilities: [],
     stage: 'I阶段',
+    season: '',
+    dex_number: '',
+    category: '普通精灵',
     is_active: true,
     is_custom_group: false,
     custom_group: '',
@@ -85,7 +93,7 @@ const editingPetId = ref<number | null>(null)
 const deletingPet = ref<Pet | null>(null)
 const formSubmitting = ref(false)
 const deleteSubmitting = ref(false)
-const batchSubmitting = ref(false)
+const batchActiveSubmitting = ref(false)
 
 // 内联编辑价格相关
 const editingPricePetId = ref<number | null>(null)
@@ -97,223 +105,60 @@ const uploadProgress = ref('')
 const isDragOver = ref(false)
 
 // ═════════════════════════════════════════════════
-//  拖拽排序 — 参照 animejs Draggable + Spring 物理
-//  生命周期: onGrab → onDrag → onRelease → onSettle
+//  拖拽排序 — SortableJS（鼠标 + 触屏统一实现）
 // ═════════════════════════════════════════════════
-const drag = {
-    active: false,
-    petId: 0,
-    fromIndex: -1,
-    targetIndex: -1,
-    startY: 0,
-    lastY: 0,
-    velocity: 0,
-    rowHeight: 0,
-    tableRect: null as DOMRect | null,
-    clone: null as HTMLElement | null,
-    sourceRow: null as HTMLElement | null,
-    gapRows: [] as HTMLElement[],
-    settleTimer: 0 as any
-}
+let sortableInstance: Sortable | null = null
+let sortSaving = false
 
-const GAP_HEIGHT = 4
-const SPRING_EASE = 'cubic-bezier(0.34, 1.56, 0.64, 1)'
-const SETTLE_DURATION = 350
-const CLONE_SCALE = 1.03
-const GHOST_OPACITY = '0.3'
-
-function initDragHandles() {
+function initDragSort() {
     nextTick(() => {
-        document.querySelectorAll('.drag-handle').forEach(el => {
-            const fresh = el.cloneNode(true) as HTMLElement
-            el.parentNode?.replaceChild(fresh, el)
-            fresh.addEventListener('pointerdown', onGrab as any)
+        const tbody = document.querySelector('.pet-table tbody') as HTMLElement | null
+        if (!tbody) return
+        sortableInstance?.destroy()
+        sortableInstance = Sortable.create(tbody, {
+            handle: '.drag-handle',
+            animation: 200,
+            easing: 'cubic-bezier(0.22, 0.8, 0.3, 1)',
+            ghostClass: 'drag-ghost',
+            chosenClass: 'drag-chosen',
+            dragClass: 'drag-dragging',
+            // 表格行使用浏览器原生拖拽，ghost 行渲染更稳定
+            forceFallback: false,
+            fallbackTolerance: 4,
+            swapThreshold: 0.65,
+            onEnd(evt) {
+                const from = evt.oldIndex
+                const to = evt.newIndex
+                if (from === undefined || to === undefined || from === to) return
+                reorderByVisible(from, to)
+            }
         })
     })
 }
 
-// ── 阶段1: onGrab ──
-function onGrab(e: PointerEvent) {
-    const row = (e.target as HTMLElement).closest('tr.pet-row') as HTMLElement
-    if (!row) return
-    const pid = Number(row.getAttribute('data-pet-id'))
-    const idx = filteredPets.value.findIndex(p => p.id === pid)
-    if (idx < 0 || !pid) return
+function reorderByVisible(from: number, to: number) {
+    if (sortSaving) return
+    const visible = filteredPets.value
+    if (from < 0 || to < 0 || from >= visible.length || to >= visible.length) return
 
-    e.preventDefault()
-    ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
-
-    const rect = row.getBoundingClientRect()
-
-    drag.active = true
-    drag.petId = pid
-    drag.fromIndex = idx
-    drag.targetIndex = idx
-    drag.startY = e.clientY
-    drag.lastY = e.clientY
-    drag.velocity = 0
-    drag.rowHeight = rect.height
-    drag.tableRect = row.closest('.table-wrapper')!.getBoundingClientRect()
-    drag.sourceRow = row
-    drag.gapRows = []
-
-    // 源行变半透明（ghost）
-    row.style.transition = 'opacity 0.15s'
-    row.style.opacity = GHOST_OPACITY
-
-    // 创建浮动克隆
-    const clone = row.cloneNode(true) as HTMLElement
-    clone.style.cssText = `
-        position:fixed;z-index:9999;pointer-events:none;
-        left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;
-        box-shadow:0 12px 40px rgba(0,0,0,0.28),0 0 0 2px rgba(99,102,241,0.3);
-        transform:scale(${CLONE_SCALE});border-radius:12px;
-        transition:box-shadow 0.2s;
-    `
-    document.body.appendChild(clone)
-    drag.clone = clone
-
-    document.addEventListener('pointermove', onDrag)
-    document.addEventListener('pointerup', onRelease)
-    document.addEventListener('pointercancel', onRelease)
-}
-
-// ── 阶段2: onDrag ──
-function onDrag(e: PointerEvent) {
-    if (!drag.active || !drag.clone) return
-
-    drag.velocity = e.clientY - drag.lastY
-    drag.lastY = e.clientY
-    const dy = e.clientY - drag.startY
-
-    drag.clone.style.transition = 'none'
-    drag.clone.style.transform = `translateY(${dy}px) scale(${CLONE_SCALE})`
-    drag.clone.style.boxShadow = `0 16px 48px rgba(0,0,0,0.35),0 0 0 3px rgba(99,102,241,0.4)`
-
-    const rows = document.querySelectorAll('tr.pet-row') as NodeListOf<HTMLElement>
-    let newTarget = drag.fromIndex
-    for (let i = 0; i < rows.length; i++) {
-        if (i === drag.fromIndex) continue
-        const r = rows[i].getBoundingClientRect()
-        const mid = r.top + r.height / 2
-        if (e.clientY < mid) {
-            newTarget = i
-            break
-        }
-        newTarget = i
+    // 拖拽后强制切回默认排序，让新顺序立即生效
+    if (sortBy.value !== 'sort_order' || sortOrder.value !== 'asc') {
+        sortBy.value = 'sort_order'
+        sortOrder.value = 'asc'
+        defaultSortActive.value = true
     }
 
-    if (newTarget !== drag.targetIndex) {
-        drag.targetIndex = newTarget
-        updateGaps(rows)
-    }
-}
+    const reordered = [...visible]
+    const [moved] = reordered.splice(from, 1)
+    reordered.splice(to, 0, moved)
 
-// 为被跨越的行添加 transform 偏移以产生"让位"动画
-function updateGaps(rows: NodeListOf<HTMLElement>) {
-    // 清除旧偏移
-    drag.gapRows.forEach(r => {
-        r.style.transition = 'transform 0.2s cubic-bezier(0.2,0,0,1)'
-        r.style.transform = ''
-    })
-    drag.gapRows = []
-
-    const from = drag.fromIndex
-    const to = drag.targetIndex
-    if (from === to) return
-
-    const dist = drag.rowHeight + GAP_HEIGHT * 2
-
-    if (to < from) {
-        // 向上拖：from之前、to及之后的行向下偏移
-        for (let i = to; i < from; i++) {
-            const r = rows[i] as HTMLElement
-            if (r === drag.sourceRow) continue
-            r.style.transition = 'transform 0.2s cubic-bezier(0.2,0,0,1)'
-            r.style.transform = `translateY(${dist}px)`
-            drag.gapRows.push(r)
-        }
-    } else {
-        // 向下拖：from之后、to及之前的行向上偏移
-        for (let i = from + 1; i <= to; i++) {
-            const r = rows[i] as HTMLElement
-            r.style.transition = 'transform 0.2s cubic-bezier(0.2,0,0,1)'
-            r.style.transform = `translateY(-${dist}px)`
-            drag.gapRows.push(r)
-        }
-    }
-}
-
-// ── 阶段3: onRelease → onSettle ──
-function onRelease() {
-    if (!drag.active) return
-    drag.active = false
-
-    document.removeEventListener('pointermove', onDrag)
-    document.removeEventListener('pointerup', onRelease)
-    document.removeEventListener('pointercancel', onRelease)
-
-    clearTimeout(drag.settleTimer)
-
-    // 清除所有 gap 动画，让行回到原位
-    drag.gapRows.forEach(r => {
-        r.style.transition = 'transform 0.15s cubic-bezier(0.2,0,0,1)'
-        r.style.transform = ''
-    })
-
-    if (drag.clone) {
-        const clone = drag.clone
-
-        // Spring-settle 动画：克隆滑入目标位置
-        clone.style.transition = `transform ${SETTLE_DURATION}ms ${SPRING_EASE}, opacity 0.2s`
-        clone.style.transform = `translateY(0) scale(${CLONE_SCALE})`
-        clone.style.boxShadow = '0 8px 24px rgba(99,102,241,0.3),0 0 0 2px rgba(99,102,241,0.15)'
-
-        const settled = () => {
-            clone.removeEventListener('transitionend', settled)
-            if (clone.parentNode) clone.remove()
-            drag.clone = null
-            finishReorder()
-        }
-        clone.addEventListener('transitionend', settled)
-        // fallback
-        drag.settleTimer = setTimeout(settled, SETTLE_DURATION + 80)
-    } else {
-        finishReorder()
-    }
-}
-
-// ── 阶段4: 数据重排 + 保存 ──
-function finishReorder() {
-    const srcRow = drag.sourceRow
-    if (srcRow) {
-        srcRow.style.opacity = ''
-        srcRow.style.transition = 'opacity 0.3s'
-        drag.sourceRow = null
-    }
-
-    drag.gapRows.forEach(r => {
-        r.style.transform = ''
-        r.style.transition = ''
-    })
-    drag.gapRows = []
-
-    if (drag.targetIndex === drag.fromIndex) {
-        resetDragState()
-        return
-    }
-
-    const reordered = [...filteredPets.value]
-    const [moved] = reordered.splice(drag.fromIndex, 1)
-    reordered.splice(drag.targetIndex, 0, moved)
-
-    const reorderedSet = new Set(reordered.map(p => p.id))
+    const visibleIds = new Set(reordered.map(p => p.id))
     const newPets: Pet[] = []
-    let ri = 0
+    let vi = 0
     for (const p of pets.value) {
-        if (reorderedSet.has(p.id)) {
-            newPets.push({ ...reordered[ri] })
-            ri++
+        if (visibleIds.has(p.id)) {
+            newPets.push({ ...reordered[vi] })
+            vi++
         } else {
             newPets.push({ ...p })
         }
@@ -321,27 +166,21 @@ function finishReorder() {
     newPets.forEach((p, idx) => { p.sort_order = idx + 1 })
     pets.value = newPets
 
-    resetDragState()
     saveSortOrder(newPets)
-}
-
-function resetDragState() {
-    drag.fromIndex = -1
-    drag.targetIndex = -1
-    drag.petId = 0
-    drag.clone = null
-    drag.sourceRow = null
 }
 
 async function saveSortOrder(newPets: Pet[]) {
     const items = newPets.map((p, i) => ({ id: p.id, sort_order: i + 1 }))
+    sortSaving = true
     try {
         await batchUpdateSortOrder(items)
         showToast('排序已保存', 'success')
     } catch (err) {
         console.error('[拖拽] 保存失败:', err)
-        showToast('排序保存失败', 'error')
+        showToast('排序保存失败，已恢复原顺序', 'error')
         await loadPets()
+    } finally {
+        sortSaving = false
     }
 }
 
@@ -488,6 +327,9 @@ function openEditModal(pet: Pet) {
     formData.description = pet.description
     formData.abilities = pet.abilities ? [...pet.abilities] : []
     formData.stage = pet.stage || 'I阶段'
+    formData.season = pet.season || ''
+    formData.dex_number = pet.dex_number || ''
+    formData.category = pet.category || '普通精灵'
     formData.is_active = pet.is_active
     formData.is_custom_group = isCustom
     formData.custom_group = isCustom ? pet.group : ''
@@ -506,6 +348,9 @@ function completeDraft(pet: Pet) {
     formData.description = pet.description || ''
     formData.abilities = pet.abilities ? [...pet.abilities] : []
     formData.stage = pet.stage || 'I阶段'
+    formData.season = pet.season || ''
+    formData.dex_number = pet.dex_number || ''
+    formData.category = pet.category || '普通精灵'
     formData.is_active = true
     formData.is_custom_group = false
     formData.custom_group = ''
@@ -546,7 +391,7 @@ async function processFileUpload(file: File) {
         if (!formData.name.trim()) {
             formData.name = extractNameFromFile(file)
         }
-        uploadProgress.value = '上传完成 ✓'
+        uploadProgress.value = '上传完成'
         showToast('图片上传成功', 'success')
     } catch (err) {
         console.error('上传失败:', err)
@@ -587,6 +432,295 @@ async function handleDrop(e: DragEvent) {
     await processFileUpload(file)
 }
 
+// ═════════════════════════════════════════════════
+//  批量导入 — 拖入文件夹 / 多选图片，一键添加精灵
+// ═════════════════════════════════════════════════
+
+interface BatchImportItem {
+    uid: number
+    file: File
+    previewUrl: string
+    name: string
+    group: string
+    attributes: string[]
+    price: number
+    stage: string
+    is_active: boolean
+    status: 'pending' | 'uploading' | 'saving' | 'done' | 'error'
+    error: string
+    matched: boolean
+}
+
+const showBatchModal = ref(false)
+const batchItems = ref<BatchImportItem[]>([])
+const batchDragOver = ref(false)
+const batchSubmitting = ref(false)
+const batchProgress = reactive({ done: 0, total: 0 })
+const expandedAttrUid = ref<number | null>(null)
+const batchDefaultGroup = ref('')
+const batchDefaultStage = ref('I阶段')
+const batchDefaultPrice = ref(0)
+let batchUidSeed = 0
+
+const importGroupOptions = computed(() => groups.value.filter(g => g !== '草稿'))
+
+// 已有精灵名称 → 属性映射，用于按名字自动带出属性/分组/价格/阶段
+const petsByName = computed(() => {
+    const map = new Map<string, Pet>()
+    for (const p of pets.value) {
+        if (!map.has(p.name)) map.set(p.name, p)
+    }
+    return map
+})
+
+function isImageFile(file: File): boolean {
+    if (ALLOWED_IMAGE_TYPES.includes(file.type)) return true
+    return /\.(jpe?g|png|gif|webp)$/i.test(file.name)
+}
+
+function createBatchItem(file: File): BatchImportItem {
+    const name = extractNameFromFile(file)
+    const existing = petsByName.value.get(name)
+    return {
+        uid: ++batchUidSeed,
+        file,
+        previewUrl: URL.createObjectURL(file),
+        name,
+        group: existing && existing.group !== '草稿'
+            ? existing.group
+            : (batchDefaultGroup.value || importGroupOptions.value[0] || ''),
+        attributes: existing ? [...existing.attributes] : [],
+        price: existing ? existing.price : batchDefaultPrice.value,
+        stage: existing?.stage || batchDefaultStage.value,
+        is_active: true,
+        status: 'pending',
+        error: '',
+        matched: !!existing
+    }
+}
+
+function addBatchFiles(files: File[]) {
+    const images = files.filter(isImageFile)
+    const skipped = files.length - images.length
+    if (skipped > 0) showToast(`已忽略 ${skipped} 个非图片文件`, 'error')
+    if (!images.length) return
+    const items = images.map(createBatchItem)
+    batchItems.value.push(...items)
+    batchDefaultGroup.value = batchDefaultGroup.value || items[0].group
+    showBatchModal.value = true
+    showToast(`已加入 ${items.length} 张图片，可继续拖入或直接添加`, 'success')
+}
+
+function openBatchModal() {
+    showBatchModal.value = true
+}
+
+function closeBatchModal() {
+    if (batchSubmitting.value) return
+    showBatchModal.value = false
+    batchItems.value.forEach(item => URL.revokeObjectURL(item.previewUrl))
+    batchItems.value = []
+    expandedAttrUid.value = null
+}
+
+function removeBatchItem(item: BatchImportItem) {
+    if (batchSubmitting.value) return
+    URL.revokeObjectURL(item.previewUrl)
+    batchItems.value = batchItems.value.filter(i => i.uid !== item.uid)
+    if (expandedAttrUid.value === item.uid) expandedAttrUid.value = null
+}
+
+function clearBatchItems() {
+    if (batchSubmitting.value) return
+    batchItems.value.forEach(item => URL.revokeObjectURL(item.previewUrl))
+    batchItems.value = []
+    expandedAttrUid.value = null
+}
+
+function handleBatchFileSelect(e: Event) {
+    const input = e.target as HTMLInputElement
+    const files = Array.from(input.files || [])
+    if (files.length) addBatchFiles(files)
+    input.value = ''
+}
+
+function handleBatchDrop(e: DragEvent) {
+    e.preventDefault()
+    e.stopPropagation()
+    batchDragOver.value = false
+    collectFilesFromDataTransfer(e.dataTransfer).then(files => addBatchFiles(files))
+}
+
+// 递归读取拖入的文件夹（DataTransferItem 必须在同步阶段取 entry）
+function collectFilesFromDataTransfer(dt: DataTransfer | null): Promise<File[]> {
+    if (!dt) return Promise.resolve([])
+    const entries: any[] = []
+    if (dt.items && dt.items.length) {
+        for (const item of Array.from(dt.items)) {
+            if (item.kind !== 'file') continue
+            const entry = (item as any).webkitGetAsEntry?.()
+            if (entry) entries.push(entry)
+        }
+    }
+    if (!entries.length) return Promise.resolve(Array.from(dt.files || []))
+
+    const files: File[] = []
+    async function walk(entry: any): Promise<void> {
+        if (entry.isFile) {
+            await new Promise<void>(resolve => {
+                entry.file((f: File) => { files.push(f); resolve() }, () => resolve())
+            })
+        } else if (entry.isDirectory) {
+            const reader = entry.createReader()
+            const readAll = () => new Promise<any[]>(resolve => {
+                reader.readEntries((res: any[]) => resolve(res), () => resolve([]))
+            })
+            let batch = await readAll()
+            while (batch.length) {
+                for (const child of batch) await walk(child)
+                batch = await readAll()
+            }
+        }
+    }
+    return (async () => {
+        for (const entry of entries) await walk(entry)
+        return files
+    })()
+}
+
+function toggleItemAttribute(item: BatchImportItem, attr: string) {
+    const idx = item.attributes.indexOf(attr)
+    if (idx >= 0) item.attributes.splice(idx, 1)
+    else item.attributes.push(attr)
+}
+
+function applyBatchDefaults() {
+    batchItems.value.forEach(item => {
+        if (batchDefaultGroup.value) item.group = batchDefaultGroup.value
+        item.stage = batchDefaultStage.value
+        item.price = batchDefaultPrice.value
+    })
+    showToast('已将默认值应用到全部图片', 'success')
+}
+
+function rematchBatchByNames() {
+    let count = 0
+    batchItems.value.forEach(item => {
+        const existing = petsByName.value.get(item.name.trim())
+        if (!existing) {
+            item.matched = false
+            return
+        }
+        item.matched = true
+        item.attributes = [...existing.attributes]
+        item.price = existing.price
+        item.stage = existing.stage || item.stage
+        if (existing.group !== '草稿') item.group = existing.group
+        count++
+    })
+    showToast(count ? `已按名字匹配到 ${count} 只已有精灵` : '没有匹配到同名精灵', count ? 'success' : 'error')
+}
+
+const batchValidCount = computed(() =>
+    batchItems.value.filter(i => i.name.trim() && i.group && i.status !== 'done').length
+)
+
+async function submitBatchImport() {
+    if (batchSubmitting.value) return
+    const pending = batchItems.value.filter(i => i.status !== 'done')
+    if (!pending.length) {
+        showToast('没有待添加的图片', 'error')
+        return
+    }
+    const invalid = pending.filter(i => !i.name.trim() || !i.group)
+    if (invalid.length) {
+        showToast(`有 ${invalid.length} 行未填写名称或分组`, 'error')
+        return
+    }
+
+    batchSubmitting.value = true
+    batchProgress.total = pending.length
+    batchProgress.done = 0
+    let ok = 0
+    let fail = 0
+
+    for (const item of pending) {
+        item.status = 'uploading'
+        item.error = ''
+        try {
+            const uploaded = await uploadImage(item.file)
+            item.status = 'saving'
+            await createPet({
+                name: item.name.trim(),
+                group: item.group,
+                image_url: uploaded.url,
+                price: Number(item.price) || 0,
+                attributes: [...item.attributes],
+                description: '',
+                abilities: [],
+                stage: item.stage,
+                is_active: item.is_active,
+                sort_order: 0
+            } as any)
+            item.status = 'done'
+            ok++
+        } catch (err) {
+            item.status = 'error'
+            item.error = '添加失败'
+            fail++
+        }
+        batchProgress.done++
+    }
+
+    batchSubmitting.value = false
+    showToast(`批量导入完成：成功 ${ok} 只${fail ? `，失败 ${fail} 只` : ''}`, fail ? 'error' : 'success')
+    await loadPets()
+    await loadGroups()
+    if (!fail) closeBatchModal()
+}
+
+// ── 整页拖入 ──
+const pageDragOver = ref(false)
+let pageDragDepth = 0
+
+function isModalOpen(): boolean {
+    return showBatchModal.value || showFormModal.value || showDeleteConfirm.value
+}
+
+function hasDraggedFiles(e: DragEvent): boolean {
+    return !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')
+}
+
+function handlePageDragEnter(e: DragEvent) {
+    if (isModalOpen() || !hasDraggedFiles(e) || batchSubmitting.value) return
+    pageDragDepth++
+    pageDragOver.value = true
+}
+
+function handlePageDragOver(e: DragEvent) {
+    if (isModalOpen() || !hasDraggedFiles(e)) return
+    e.preventDefault()
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+}
+
+function handlePageDragLeave(e: DragEvent) {
+    if (isModalOpen() || !hasDraggedFiles(e)) return
+    pageDragDepth--
+    if (pageDragDepth <= 0) {
+        pageDragDepth = 0
+        pageDragOver.value = false
+    }
+}
+
+async function handlePageDrop(e: DragEvent) {
+    e.preventDefault()
+    pageDragDepth = 0
+    pageDragOver.value = false
+    if (isModalOpen() || batchSubmitting.value) return
+    const files = await collectFilesFromDataTransfer(e.dataTransfer)
+    if (files.length) addBatchFiles(files)
+}
+
 async function handleFormSubmit() {
     if (!formData.name.trim()) return
     if (!formData.image_url.trim()) return
@@ -604,6 +738,9 @@ async function handleFormSubmit() {
             description: formData.description.trim(),
             abilities: formData.abilities.filter(a => a.trim()),
             stage: formData.stage,
+            season: formData.season.trim(),
+            dex_number: formData.dex_number.trim(),
+            category: formData.category,
             is_active: formData.is_active
         }
 
@@ -647,6 +784,8 @@ async function handleSaveDraft() {
             const abilities = formData.abilities.filter(a => a.trim())
             if (abilities.length) payload.abilities = abilities
             if (formData.stage) payload.stage = formData.stage
+            if (formData.season.trim()) payload.season = formData.season.trim()
+            if (formData.dex_number.trim()) payload.dex_number = formData.dex_number.trim()
 
             await updatePet(editingPetId.value, payload as Partial<Pet>)
             showToast('精灵已存为草稿', 'success')
@@ -660,6 +799,9 @@ async function handleSaveDraft() {
                 description: formData.description.trim() || '',
                 abilities: formData.abilities.filter(a => a.trim()),
                 stage: formData.stage,
+                season: formData.season.trim(),
+                dex_number: formData.dex_number.trim(),
+                category: formData.category,
                 is_active: false
             }
             await createPet(payload as Parameters<typeof createPet>[0])
@@ -792,7 +934,7 @@ async function moveToDraft(pet: Pet) {
 }
 
 async function handleBatchActivate() {
-    batchSubmitting.value = true
+    batchActiveSubmitting.value = true
     try {
         const result = await batchActivatePets()
         showToast(result.message, 'success')
@@ -801,12 +943,12 @@ async function handleBatchActivate() {
         showToast('批量上架失败', 'error')
         console.error('批量上架失败:', err)
     } finally {
-        batchSubmitting.value = false
+        batchActiveSubmitting.value = false
     }
 }
 
 async function handleBatchDeactivate() {
-    batchSubmitting.value = true
+    batchActiveSubmitting.value = true
     try {
         const result = await batchDeactivatePets()
         showToast(result.message, 'success')
@@ -815,7 +957,7 @@ async function handleBatchDeactivate() {
         showToast('批量下架失败', 'error')
         console.error('批量下架失败:', err)
     } finally {
-        batchSubmitting.value = false
+        batchActiveSubmitting.value = false
     }
 }
 
@@ -899,22 +1041,40 @@ function handleRenameKeydown(oldName: string, event: KeyboardEvent) {
 }
 
 watch(debouncedSearch, () => {}, { flush: 'post' })
-watch(filteredPets, () => { initDragHandles() }, { flush: 'post' })
+watch(filteredPets, () => { initDragSort() }, { flush: 'post' })
 
 onMounted(async () => {
     await initGroupColors()
     loadPets()
     loadGroups()
-    initDragHandles()
+    initDragSort()
 })
 
 onUnmounted(() => {
     mobileMediaQuery.removeEventListener('change', onMobileChange)
+    sortableInstance?.destroy()
+    sortableInstance = null
 })
 </script>
 
 <template>
-    <div class="pet-manage-page" :class="{ 'draft-mode': showDraftOnly }">
+    <div
+        class="pet-manage-page"
+        :class="{ 'draft-mode': showDraftOnly }"
+        @dragenter="handlePageDragEnter"
+        @dragover="handlePageDragOver"
+        @dragleave="handlePageDragLeave"
+        @drop="handlePageDrop"
+    >
+        <!-- 整页拖入提示 -->
+        <div v-if="pageDragOver" class="page-drop-mask">
+            <div class="page-drop-card">
+                <div class="page-drop-icon"><AppIcon name="folder-open" :size="44" /></div>
+                <div class="page-drop-title">释放即可批量导入精灵</div>
+                <div class="page-drop-hint">支持直接拖入整个文件夹，脚本会自动读取其中的图片</div>
+            </div>
+        </div>
+
         <!-- Toast 提示 -->
         <div v-if="toastMsg" class="toast" :class="toastType">{{ toastMsg }}</div>
 
@@ -925,42 +1085,46 @@ onUnmounted(() => {
             <p v-if="showDraftOnly" class="page-subtitle">管理尚未完善的精灵草稿</p>
             <div class="header-actions" v-if="!showDraftOnly">
                 <span class="total-count-badge">共记录 {{ pets.length }} 只精灵</span>
+                <button class="btn-add" @click="openBatchModal">
+                    <span class="btn-add-icon"><AppIcon name="package" :size="18" /></span>
+                    批量导入
+                </button>
                 <button class="btn-add" @click="openAddModal">
                     <span class="btn-add-icon">+</span>
                     添加精灵
                 </button>
                 <button
                     class="btn-batch btn-batch-on"
-                    :disabled="batchSubmitting"
+                    :disabled="batchActiveSubmitting"
                     @click="handleBatchActivate"
                 >
-                    📤 一键上架
+                    <AppIcon name="upload" :size="16" /> 一键上架
                 </button>
                 <button
                     class="btn-batch btn-batch-off"
-                    :disabled="batchSubmitting"
+                    :disabled="batchActiveSubmitting"
                     @click="handleBatchDeactivate"
                 >
-                    📥 一键下架
+                    <AppIcon name="download" :size="16" /> 一键下架
                 </button>
             </div>
             <div class="header-actions" v-else>
                 <button class="btn-back-pets" @click="router.push({ path: '/admin/pets' })">
-                    ← 精灵管理
+                    <AppIcon name="arrow-left" :size="14" /> 精灵管理
                 </button>
                 <button class="btn-add btn-draft-add" @click="openAddModal">
                     <span class="btn-add-icon">+</span>
                     新建草稿
                 </button>
                 <span class="draft-count-badge">
-                    📋 共 {{ filteredPets.length }} 只草稿
+                    <AppIcon name="clipboard" :size="14" /> 共 {{ filteredPets.length }} 只草稿
                 </span>
             </div>
         </div>
 
         <div class="filter-bar" :class="{ 'filter-bar-draft': showDraftOnly }">
             <div class="search-box">
-                <span class="search-icon">🔍</span>
+                <span class="search-icon"><AppIcon name="search" :size="16" /></span>
                 <input
                     type="text"
                     :value="searchKeyword"
@@ -1006,7 +1170,7 @@ onUnmounted(() => {
             </div>
 
             <button class="btn-refresh" @click="loadPets">
-                <span class="refresh-icon">🔄</span>
+                <span class="refresh-icon"><AppIcon name="refresh" :size="14" /></span>
                 刷新
             </button>
 
@@ -1017,7 +1181,7 @@ onUnmounted(() => {
                     @click="applyDefaultSort"
                     title="按默认顺序排列"
                 >
-                    📋 默认排序
+                    <AppIcon name="clipboard" :size="14" /> 默认排序
                 </button>
                 <button
                     class="btn-sort"
@@ -1025,7 +1189,7 @@ onUnmounted(() => {
                     @click="toggleSortBy('id')"
                     :title="'按ID' + (sortBy === 'id' ? (sortOrder === 'asc' ? '升序' : '降序') : '排序')"
                 >
-                    🔢 ID{{ sortBy === 'id' ? (sortOrder === 'asc' ? '↑' : '↓') : '' }}
+                    <AppIcon name="hash" :size="14" /> ID{{ sortBy === 'id' ? (sortOrder === 'asc' ? '↑' : '↓') : '' }}
                 </button>
                 <button
                     class="btn-sort"
@@ -1033,13 +1197,13 @@ onUnmounted(() => {
                     @click="toggleSortBy('price')"
                     :title="'按价格' + (sortBy === 'price' ? (sortOrder === 'asc' ? '升序' : '降序') : '排序')"
                 >
-                    💰 价格{{ sortBy === 'price' ? (sortOrder === 'asc' ? '↑' : '↓') : '' }}
+                    <AppIcon name="coin" :size="14" /> 价格{{ sortBy === 'price' ? (sortOrder === 'asc' ? '↑' : '↓') : '' }}
                 </button>
             </div>
         </div>
 
         <div class="group-color-manager" v-if="!showDraftOnly">
-            <h3 class="section-title-text">📂 分组管理</h3>
+            <h3 class="section-title-text"><AppIcon name="folder-open" :size="16" /> 分组管理</h3>
             <div class="color-cards-grid">
                 <div v-for="group in groups" :key="group" class="color-card">
                     <div class="color-card-header">
@@ -1067,7 +1231,7 @@ onUnmounted(() => {
                             class="btn-rename-group"
                             @click="startRenameGroup(group)"
                             title="重命名分组"
-                        >✏️</button>
+                        ><AppIcon name="pencil" :size="14" /></button>
                     </div>
                     <div class="color-card-body">
                         <input
@@ -1148,7 +1312,7 @@ onUnmounted(() => {
                 </div>
                 <div class="mobile-card-actions">
                     <button v-if="pet.group === '草稿' && !pet.is_active && !showDraftOnly" class="mobile-btn mobile-btn-complete" @click="openEditModal(pet)">
-                        ✍️ 完善
+                        <AppIcon name="pen" :size="14" /> 完善
                     </button>
                     <button v-if="pet.group === '草稿' && !pet.is_active && showDraftOnly" class="mobile-btn mobile-btn-finish" @click="completeDraft(pet)">
                         完成
@@ -1205,7 +1369,7 @@ onUnmounted(() => {
                         :data-pet-id="pet.id"
                     >
                         <td class="col-drag-handle">
-                            <span class="drag-handle" title="拖拽排序" style="cursor:grab;user-select:none">⠿</span>
+                            <span class="drag-handle" title="拖拽排序"><AppIcon name="grip" :size="16" /></span>
                         </td>
                         <td class="col-row-num">{{ petIdx + 1 }}</td>
                         <td class="col-thumb">
@@ -1257,7 +1421,10 @@ onUnmounted(() => {
                             </div>
                         </td>
                         <td class="col-stage">
-                            <span class="stage-tag">{{ pet.stage || 'I阶段' }}</span>
+                            <div class="stage-cell">
+                                <span class="stage-tag">{{ pet.stage || 'I阶段' }}</span>
+                                <span v-if="pet.season" class="season-tag">{{ pet.season }}</span>
+                            </div>
                         </td>
                         <td class="col-status">
                             <span class="status-tag" :class="pet.is_active ? 'status-active' : (pet.group === '草稿' && !pet.is_active ? 'status-draft' : 'status-inactive')">
@@ -1267,7 +1434,7 @@ onUnmounted(() => {
                         <td class="col-actions">
                             <div class="action-buttons">
                                 <button v-if="pet.group === '草稿' && !pet.is_active && !showDraftOnly" class="btn-action btn-complete" title="完善信息后上架" @click="openEditModal(pet)">
-                                    ✍️
+                                    <AppIcon name="pen" :size="14" />
                                 </button>
                                 <button v-if="pet.group === '草稿' && !pet.is_active && showDraftOnly" class="btn-action btn-finish" title="完成精灵编辑" @click="completeDraft(pet)">
                                     补
@@ -1302,12 +1469,159 @@ onUnmounted(() => {
             </table>
         </div>
 
+        <!-- 批量导入弹窗 -->
+        <div v-if="showBatchModal" class="modal-overlay">
+            <div class="modal-card modal-batch">
+                <div class="modal-header">
+                    <h3 class="modal-title"><AppIcon name="package" :size="18" /> 批量导入精灵</h3>
+                    <button class="modal-close" :disabled="batchSubmitting" @click="closeBatchModal"><AppIcon name="x" :size="18" /></button>
+                </div>
+                <div class="modal-body batch-body">
+                    <!-- 拖放区 -->
+                    <div
+                        class="batch-dropzone"
+                        :class="{ 'drag-over': batchDragOver }"
+                        @dragover.prevent.stop="batchDragOver = true"
+                        @dragleave.prevent.stop="batchDragOver = false"
+                        @drop.prevent.stop="handleBatchDrop"
+                    >
+                        <div class="batch-drop-icon"><AppIcon name="folder" :size="30" /></div>
+                        <div class="batch-drop-text">把图片文件夹或图片直接拖到这里</div>
+                        <div class="batch-drop-sub">图片名即精灵名 · 同名精灵会自动带出属性</div>
+                        <div class="batch-drop-actions">
+                            <label class="upload-btn">
+                                <input type="file" multiple accept="image/jpeg,image/png,image/gif,image/webp" @change="handleBatchFileSelect" />
+                                <AppIcon name="camera" :size="16" /> 选择图片
+                            </label>
+                            <label class="upload-btn">
+                                <input type="file" multiple webkitdirectory accept="image/*" @change="handleBatchFileSelect" />
+                                <AppIcon name="folder-open" :size="16" /> 选择文件夹
+                            </label>
+                        </div>
+                    </div>
+
+                    <template v-if="batchItems.length">
+                        <!-- 批量默认值 -->
+                        <div class="batch-toolbar">
+                            <label class="batch-field">
+                                <span>统一分组</span>
+                                <input v-model="batchDefaultGroup" list="batch-group-options" class="form-input" placeholder="分组" />
+                            </label>
+                            <label class="batch-field">
+                                <span>统一阶段</span>
+                                <select v-model="batchDefaultStage" class="form-input">
+                                    <option v-for="s in stageOptions" :key="s" :value="s">{{ s }}</option>
+                                </select>
+                            </label>
+                            <label class="batch-field">
+                                <span>统一价格</span>
+                                <input v-model.number="batchDefaultPrice" type="number" min="0" class="form-input" />
+                            </label>
+                            <div class="batch-toolbar-actions">
+                                <button class="batch-tool-btn" @click="applyBatchDefaults">应用到全部</button>
+                                <button class="batch-tool-btn" @click="rematchBatchByNames">按名字重新匹配</button>
+                            </div>
+                            <datalist id="batch-group-options">
+                                <option v-for="g in importGroupOptions" :key="g" :value="g"></option>
+                            </datalist>
+                        </div>
+
+                        <!-- 待导入列表 -->
+                        <div class="batch-table">
+                            <div class="batch-table-head">
+                                <span class="col-thumb">图片</span>
+                                <span class="col-name">精灵名称</span>
+                                <span class="col-attrs">属性</span>
+                                <span class="col-group">分组</span>
+                                <span class="col-price">价格</span>
+                                <span class="col-stage">阶段</span>
+                                <span class="col-status">状态</span>
+                                <span class="col-op"></span>
+                            </div>
+                            <div v-for="item in batchItems" :key="item.uid" class="batch-item">
+                                <div class="batch-row" :class="'st-' + item.status">
+                                    <img :src="item.previewUrl" :alt="item.name" class="batch-thumb" :title="item.file.name" />
+                                    <div class="col-name">
+                                        <input v-model="item.name" class="form-input batch-name-input" placeholder="精灵名称" :disabled="item.status === 'done'" />
+                                        <span v-if="item.matched" class="match-badge">已匹配</span>
+                                    </div>
+                                    <div class="col-attrs">
+                                        <button class="batch-attr-toggle" @click="expandedAttrUid = expandedAttrUid === item.uid ? null : item.uid">
+                                            <template v-if="item.attributes.length">
+                                                <span v-for="attr in item.attributes" :key="attr" class="attr-tag">{{ attr }}</span>
+                                            </template>
+                                            <span v-else class="attr-empty">选择属性</span>
+                                            <span class="attr-caret"><AppIcon name="chevron-down" :size="12" /></span>
+                                        </button>
+                                    </div>
+                                    <div class="col-group">
+                                        <input v-model="item.group" list="batch-group-options" class="form-input batch-mini-input" placeholder="分组" :disabled="item.status === 'done'" />
+                                    </div>
+                                    <div class="col-price">
+                                        <input v-model.number="item.price" type="number" min="0" class="form-input batch-mini-input" :disabled="item.status === 'done'" />
+                                    </div>
+                                    <div class="col-stage">
+                                        <select v-model="item.stage" class="form-input batch-mini-input" :disabled="item.status === 'done'">
+                                            <option v-for="s in stageOptions" :key="s" :value="s">{{ s }}</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-status">
+                                        <span class="batch-status" :class="'st-' + item.status">
+                                            <template v-if="item.status === 'pending'">待添加</template>
+                                            <template v-else-if="item.status === 'uploading'">上传中…</template>
+                                            <template v-else-if="item.status === 'saving'">保存中…</template>
+                                            <template v-else-if="item.status === 'done'"><AppIcon name="check" :size="12" /> 已添加</template>
+                                            <template v-else><AppIcon name="x" :size="12" /> {{ item.error || '失败' }}</template>
+                                        </span>
+                                    </div>
+                                    <div class="col-op">
+                                        <button class="batch-remove" :disabled="batchSubmitting" title="移除" @click="removeBatchItem(item)"><AppIcon name="x" :size="14" /></button>
+                                    </div>
+                                </div>
+                                <div v-if="expandedAttrUid === item.uid" class="batch-attr-panel">
+                                    <button
+                                        v-for="attr in ATTRIBUTES"
+                                        :key="attr"
+                                        class="attr-chip"
+                                        :class="{ selected: item.attributes.includes(attr) }"
+                                        @click="toggleItemAttribute(item, attr)"
+                                    >
+                                        <img :src="getAttributeIconPath(attr)" :alt="attr" class="attr-chip-icon" />
+                                        <span>{{ attr }}</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+                    <div v-else class="batch-empty">还没有图片，拖入文件夹后这里会按精灵名列出每只需要填写的属性</div>
+                </div>
+                <div class="modal-footer">
+                    <span class="batch-progress" v-if="batchSubmitting">
+                        导入中 {{ batchProgress.done }} / {{ batchProgress.total }}
+                    </span>
+                    <span class="batch-progress" v-else-if="batchItems.length">
+                        共 {{ batchItems.length }} 张 · 可添加 {{ batchValidCount }} 只
+                    </span>
+                    <button class="btn-cancel" :disabled="batchSubmitting || !batchItems.length" @click="clearBatchItems">清空</button>
+                    <button class="btn-cancel" :disabled="batchSubmitting" @click="closeBatchModal">取消</button>
+                    <button
+                        class="btn-save"
+                        :disabled="batchSubmitting || !batchValidCount"
+                        @click="submitBatchImport"
+                    >
+                        <span v-if="batchSubmitting" class="btn-spinner"></span>
+                        {{ batchSubmitting ? '导入中...' : `一键添加 ${batchValidCount} 只精灵` }}
+                    </button>
+                </div>
+            </div>
+        </div>
+
         <!-- 添加/编辑弹窗 -->
         <div v-if="showFormModal" class="modal-overlay">
             <div class="modal-card">
                 <div class="modal-header">
                     <h3 class="modal-title">{{ formTitle }}</h3>
-                    <button class="modal-close" @click="closeFormModal">×</button>
+                    <button class="modal-close" @click="closeFormModal"><AppIcon name="x" :size="18" /></button>
                 </div>
                 <div class="modal-body">
                     <div class="form-group">
@@ -1341,8 +1655,8 @@ onUnmounted(() => {
                             >
                                 <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" @change="handleFileSelect" />
                                 <span v-if="uploadProgress">{{ uploadProgress }}</span>
-                                <span v-else-if="isDragOver">📂 释放以上传图片</span>
-                                <span v-else>📁 本地选择图片（或拖拽至此）</span>
+                                <span v-else-if="isDragOver"><AppIcon name="folder-open" :size="16" /> 释放以上传图片</span>
+                                <span v-else><AppIcon name="folder" :size="16" /> 本地选择图片（或拖拽至此）</span>
                             </label>
                         </div>
                     </div>
@@ -1382,6 +1696,38 @@ onUnmounted(() => {
                         </select>
                     </div>
 
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label class="form-label">图鉴编号</label>
+                            <input
+                                v-model="formData.dex_number"
+                                type="text"
+                                placeholder="如 021"
+                                class="form-input"
+                            />
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">登场赛季</label>
+                            <input
+                                v-model="formData.season"
+                                type="text"
+                                placeholder="如 S2"
+                                class="form-input"
+                            />
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">精灵类型</label>
+                        <select v-model="formData.category" class="form-input">
+                            <option value="普通精灵">普通精灵</option>
+                            <option value="奇遇精灵">奇遇精灵</option>
+                            <option value="传说精灵">传说精灵</option>
+                            <option value="战令精灵">战令精灵</option>
+                            <option value="活动精灵">活动精灵</option>
+                        </select>
+                    </div>
+
                     <div class="form-group">
                         <label class="form-label">精灵描述</label>
                         <textarea
@@ -1406,7 +1752,7 @@ onUnmounted(() => {
                                     placeholder="输入能力特点..."
                                     class="form-input ability-input"
                                 />
-                                <button type="button" class="remove-ability-btn" @click="removeAbility(index)" title="删除">×</button>
+                                <button type="button" class="remove-ability-btn" @click="removeAbility(index)" title="删除"><AppIcon name="x" :size="14" /></button>
                             </div>
                             <p v-if="formData.abilities.length === 0" class="no-abilities-hint">暂无能力特点，点击 + 添加</p>
                         </div>
@@ -1485,10 +1831,10 @@ onUnmounted(() => {
             <div class="modal-card modal-confirm">
                 <div class="modal-header modal-header-danger">
                     <h3 class="modal-title">确认删除</h3>
-                    <button class="modal-close" @click="closeDeleteConfirm">×</button>
+                    <button class="modal-close" @click="closeDeleteConfirm"><AppIcon name="x" :size="18" /></button>
                 </div>
                 <div class="modal-body confirm-body">
-                    <div class="confirm-icon">⚠️</div>
+                    <div class="confirm-icon"><AppIcon name="alert" :size="44" /></div>
                     <p class="confirm-text">
                         确定要删除精灵 <strong>"{{ deletingPet?.name }}"</strong> 吗？
                     </p>
@@ -2169,14 +2515,46 @@ onUnmounted(() => {
 }
 
 .drag-handle {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     cursor: grab;
     font-size: 18px;
     color: #94a3b8;
     padding: 4px;
-    transition: color 0.2s;
+    transition: color 0.2s, background 0.2s;
     user-select: none;
     line-height: 1;
+    touch-action: none;
+    border-radius: 6px;
+}
+
+/* SortableJS 拖拽状态 */
+.drag-ghost {
+    opacity: 0.35;
+    background: rgba(37, 99, 235, 0.06) !important;
+}
+
+.drag-chosen {
+    background: rgba(37, 99, 235, 0.08) !important;
+}
+
+.drag-fallback {
+    opacity: 0.95 !important;
+    background: #ffffff !important;
+    border-radius: 12px !important;
+    box-shadow: 0 18px 44px rgba(15, 23, 42, 0.28), 0 0 0 2px rgba(99, 102, 241, 0.35) !important;
+    overflow: hidden;
+    table-layout: fixed;
+    pointer-events: none;
+}
+
+.drag-dragging {
+    opacity: 0.45;
+}
+
+.drag-fallback td {
+    background: #ffffff;
 }
 
 .drag-handle:active {
@@ -2330,6 +2708,25 @@ onUnmounted(() => {
     background: rgba(59, 130, 246, 0.1);
     color: #2563eb;
     border: 1px solid rgba(59, 130, 246, 0.25);
+}
+
+.stage-cell {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.season-tag {
+    display: inline-block;
+    padding: 4px 9px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+    background: rgba(16, 185, 129, 0.12);
+    color: #047857;
+    border: 1px solid rgba(16, 185, 129, 0.28);
 }
 
 .status-tag {
@@ -2513,6 +2910,394 @@ onUnmounted(() => {
     transform: translateY(-2px) scale(1.05) !important;
 }
 
+/* ======== 整页拖入 & 批量导入 ======== */
+.page-drop-mask {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.page-drop-card {
+    padding: 36px 56px;
+    border-radius: 22px;
+    border: 3px dashed rgba(255, 255, 255, 0.7);
+    background: linear-gradient(135deg, rgba(37, 99, 235, 0.92) 0%, rgba(29, 78, 216, 0.92) 100%);
+    color: #fff;
+    text-align: center;
+    box-shadow: 0 24px 70px rgba(15, 23, 42, 0.45);
+    animation: modalIn 0.25s ease;
+}
+
+.page-drop-icon {
+    font-size: 46px;
+    margin-bottom: 10px;
+}
+
+.page-drop-title {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 1px;
+}
+
+.page-drop-hint {
+    margin-top: 8px;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.8);
+}
+
+.modal-batch {
+    max-width: 1080px;
+}
+
+.batch-body {
+    max-height: 62vh;
+}
+
+.batch-dropzone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 22px 16px;
+    border-radius: 14px;
+    border: 2px dashed #cbd5e1;
+    background: #f8fafc;
+    text-align: center;
+    transition: all 0.2s ease;
+}
+
+.batch-dropzone.drag-over {
+    border-color: #2563eb;
+    border-style: solid;
+    background: rgba(37, 99, 235, 0.06);
+    transform: scale(1.01);
+}
+
+.batch-drop-icon {
+    font-size: 30px;
+}
+
+.batch-drop-text {
+    font-size: 15px;
+    font-weight: 700;
+    color: #334155;
+}
+
+.batch-drop-sub {
+    font-size: 12px;
+    color: #94a3b8;
+}
+
+.batch-drop-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 8px;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.batch-toolbar {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin: 16px 0 12px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+}
+
+.batch-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #64748b;
+}
+
+.batch-field .form-input {
+    width: 130px;
+    padding: 6px 10px;
+    font-size: 13px;
+}
+
+.batch-field input[type="number"] {
+    width: 90px;
+}
+
+.batch-toolbar-actions {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.batch-tool-btn {
+    padding: 8px 14px;
+    border-radius: 9px;
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    color: #334155;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.batch-tool-btn:hover {
+    border-color: #2563eb;
+    color: #2563eb;
+    background: rgba(37, 99, 235, 0.05);
+}
+
+.batch-table {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.batch-table-head,
+.batch-row {
+    display: grid;
+    grid-template-columns: 56px minmax(140px, 1.4fr) minmax(160px, 1.6fr) minmax(110px, 1fr) 76px 104px 84px 32px;
+    gap: 8px;
+    align-items: center;
+}
+
+.batch-table-head {
+    padding: 0 8px 4px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #94a3b8;
+}
+
+.batch-item {
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #fff;
+    overflow: hidden;
+}
+
+.batch-row {
+    padding: 8px;
+    transition: background 0.2s ease;
+}
+
+.batch-row:hover {
+    background: #f8fafc;
+}
+
+.batch-row.st-done {
+    background: rgba(34, 197, 94, 0.06);
+}
+
+.batch-row.st-error {
+    background: rgba(239, 68, 68, 0.06);
+}
+
+.batch-thumb {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    object-fit: cover;
+    background: #f1f5f9;
+    border: 1px solid rgba(37, 99, 235, 0.15);
+}
+
+.batch-name-input,
+.batch-mini-input {
+    width: 100%;
+    padding: 7px 10px;
+    font-size: 13px;
+}
+
+.col-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.match-badge {
+    flex-shrink: 0;
+    padding: 2px 6px;
+    border-radius: 6px;
+    font-size: 10px;
+    font-weight: 800;
+    color: #0369a1;
+    background: rgba(14, 165, 233, 0.12);
+    border: 1px solid rgba(14, 165, 233, 0.3);
+}
+
+.batch-attr-toggle {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: 9px;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    flex-wrap: wrap;
+}
+
+.batch-attr-toggle:hover {
+    border-color: #2563eb;
+}
+
+.attr-tag {
+    padding: 1px 6px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #1d4ed8;
+    background: rgba(37, 99, 235, 0.1);
+}
+
+.attr-empty {
+    font-size: 12px;
+    color: #94a3b8;
+}
+
+.attr-caret {
+    margin-left: auto;
+    font-size: 10px;
+    color: #94a3b8;
+}
+
+.batch-attr-panel {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 10px 12px 12px;
+    border-top: 1px dashed #e2e8f0;
+    background: #f8fafc;
+}
+
+.attr-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+    background: #fff;
+    color: #64748b;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.attr-chip:hover {
+    border-color: #2563eb;
+    color: #2563eb;
+}
+
+.attr-chip.selected {
+    background: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%);
+    border-color: transparent;
+    color: #fff;
+    box-shadow: 0 3px 10px rgba(37, 99, 235, 0.3);
+}
+
+.attr-chip-icon {
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+}
+
+.batch-status {
+    font-size: 12px;
+    font-weight: 700;
+    color: #94a3b8;
+}
+
+.batch-status.st-uploading,
+.batch-status.st-saving {
+    color: #2563eb;
+}
+
+.batch-status.st-done {
+    color: #16a34a;
+}
+
+.batch-status.st-error {
+    color: #dc2626;
+}
+
+.batch-remove {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+    background: #fff;
+    color: #94a3b8;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.batch-remove:hover:not(:disabled) {
+    border-color: #ef4444;
+    color: #ef4444;
+    background: rgba(239, 68, 68, 0.06);
+}
+
+.batch-remove:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.batch-empty {
+    padding: 26px 12px;
+    text-align: center;
+    font-size: 13px;
+    color: #94a3b8;
+}
+
+.batch-progress {
+    margin-right: auto;
+    font-size: 13px;
+    font-weight: 700;
+    color: #2563eb;
+}
+
+@media (max-width: 900px) {
+    .batch-table-head {
+        display: none;
+    }
+
+    .batch-row {
+        grid-template-columns: 48px 1fr 32px;
+        grid-template-areas:
+            'thumb name op'
+            'thumb attrs op'
+            'group group stage'
+            'price price status';
+        row-gap: 6px;
+    }
+
+    .batch-thumb { grid-area: thumb; }
+    .col-name { grid-area: name; }
+    .col-attrs { grid-area: attrs; }
+    .col-group { grid-area: group; }
+    .col-price { grid-area: price; }
+    .col-stage { grid-area: stage; }
+    .col-status { grid-area: status; }
+    .col-op { grid-area: op; }
+}
+
 /* ======== 弹窗 ======== */
 .modal-overlay {
     position: fixed;
@@ -2639,6 +3424,12 @@ onUnmounted(() => {
 }
 
 /* ======== 表单 ======== */
+.form-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+
 .form-group {
     display: flex;
     flex-direction: column;
@@ -3092,8 +3883,9 @@ onUnmounted(() => {
     }
 
     .modal-card {
-        max-width: 95vw;
-        margin: 0 8px;
+        width: 94vw;
+        max-width: 94vw;
+        margin: 0 auto;
     }
 
     .modal-body {
@@ -3102,6 +3894,126 @@ onUnmounted(() => {
 
     .modal-footer {
         padding: 12px 16px 16px;
+    }
+
+    .modal-overlay {
+        padding: 16px 4vw;
+    }
+
+    /* 顶部操作按钮换行 */
+    .header-actions {
+        width: 100%;
+        gap: 8px;
+    }
+
+    .header-actions .btn-add,
+    .header-actions .btn-batch,
+    .header-actions .btn-back-pets {
+        flex: 1 1 calc(50% - 4px);
+        min-width: 0;
+        justify-content: center;
+        padding: 10px 10px;
+        font-size: 13px;
+        white-space: nowrap;
+    }
+
+    .total-count-badge,
+    .draft-count-badge {
+        font-size: 12px;
+        padding: 5px 12px;
+    }
+
+    /* 筛选栏窄屏纵向排列 + 可横向滚动 */
+    .filter-bar {
+        gap: 10px;
+        padding: 12px;
+        border-radius: 14px;
+        margin-bottom: 14px;
+    }
+
+    .search-box {
+        width: 100%;
+        flex: 1 1 100%;
+        min-width: 0;
+    }
+
+    .filter-group {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .filter-select {
+        flex: 1;
+        min-width: 0;
+        width: 100%;
+    }
+
+    .filter-attributes {
+        width: 100%;
+        min-width: 0;
+        gap: 6px;
+    }
+
+    .attribute-buttons {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        max-width: 100%;
+        padding-bottom: 4px;
+    }
+
+    .attribute-buttons .attr-btn {
+        flex-shrink: 0;
+    }
+
+    .sort-buttons {
+        width: 100%;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        padding-bottom: 4px;
+    }
+
+    .sort-buttons .btn-sort {
+        flex-shrink: 0;
+    }
+
+    .btn-refresh {
+        flex-shrink: 0;
+    }
+
+    /* 表格横向滚动 + 隐藏次要列（DOM 保留） */
+    .table-wrapper {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        border-radius: 14px;
+    }
+
+    .pet-table {
+        min-width: 560px;
+    }
+
+    .pet-table .col-thumb,
+    .pet-table .col-stage,
+    .pet-table .col-status {
+        display: none;
+    }
+
+    /* 分组管理卡片单列 */
+    .group-color-manager {
+        padding: 14px;
+        border-radius: 14px;
+        margin-bottom: 14px;
+    }
+
+    .color-cards-grid {
+        grid-template-columns: 1fr;
+        gap: 10px;
+    }
+
+    .section-title-text {
+        font-size: 15px;
+        margin-bottom: 12px;
     }
 }
 
@@ -3427,5 +4339,105 @@ onUnmounted(() => {
 .draft-mode .mobile-empty {
     border-color: rgba(245, 158, 11, 0.2);
     background: linear-gradient(145deg, rgba(255, 251, 235, 0.98) 0%, rgba(254, 243, 199, 0.94) 100%);
+}
+
+/* ======== 小屏（<=480px）微调 ======== */
+@media (max-width: 480px) {
+    .page-title {
+        font-size: 20px;
+    }
+
+    .page-subtitle {
+        font-size: 12px;
+    }
+
+    .header-actions .btn-add,
+    .header-actions .btn-batch,
+    .header-actions .btn-back-pets {
+        padding: 9px 8px;
+        font-size: 12px;
+    }
+
+    .total-count-badge,
+    .draft-count-badge {
+        font-size: 11px;
+        padding: 4px 10px;
+    }
+
+    .filter-bar {
+        padding: 10px;
+        gap: 8px;
+    }
+
+    .filter-label {
+        font-size: 12px;
+    }
+
+    .search-input,
+    .filter-select {
+        font-size: 13px;
+        padding: 8px 12px;
+    }
+
+    .attr-btn {
+        padding: 5px 10px;
+        font-size: 12px;
+    }
+
+    .attr-icon-btn {
+        width: 34px;
+        height: 34px;
+    }
+
+    .btn-sort,
+    .btn-refresh {
+        padding: 7px 10px;
+        font-size: 12px;
+    }
+
+    .group-color-manager {
+        padding: 12px;
+    }
+
+    .color-card {
+        padding: 12px;
+    }
+
+    .group-name {
+        font-size: 13px;
+    }
+
+    .mobile-pet-card {
+        padding: 12px;
+    }
+
+    .mobile-card-thumb {
+        width: 56px;
+        height: 56px;
+    }
+
+    .mobile-card-name {
+        font-size: 15px;
+        max-width: 100px;
+    }
+
+    .mobile-btn {
+        padding: 8px 10px;
+        font-size: 13px;
+    }
+
+    .modal-card {
+        width: 94vw;
+        max-width: 94vw;
+    }
+
+    .modal-body {
+        padding: 16px 12px;
+    }
+
+    .modal-footer {
+        padding: 10px 12px 14px;
+        flex-wrap: wrap;
+    }
 }
 </style>

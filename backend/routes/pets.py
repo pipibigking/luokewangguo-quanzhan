@@ -68,6 +68,20 @@ def create_pet(body: PetCreate, request: Request):
         description=body.description,
         abilities=json.dumps(body.abilities, ensure_ascii=False) if body.abilities else "[]",
         stage=body.stage,
+        season=body.season,
+        dex_number=body.dex_number,
+        source_url=body.source_url,
+        portrait_url=body.portrait_url,
+        stats=json.dumps(body.stats or {}, ensure_ascii=False),
+        height_weight=body.height_weight,
+        star_value=body.star_value,
+        review_price=body.review_price,
+        egg_group=body.egg_group,
+        category=body.category,
+        trait_name=body.trait_name,
+        trait_desc=body.trait_desc,
+        egg_image=body.egg_image,
+        trait_icon=body.trait_icon,
         is_active=body.is_active,
         sort_order=max_order + 1,
     )
@@ -117,6 +131,8 @@ def update_pet(pet_id: int, body: PetUpdate, request: Request):
         update_data["attributes"] = json.dumps(update_data["attributes"], ensure_ascii=False)
     if "abilities" in update_data:
         update_data["abilities"] = json.dumps(update_data["abilities"], ensure_ascii=False)
+    if "stats" in update_data:
+        update_data["stats"] = json.dumps(update_data["stats"] or {}, ensure_ascii=False)
     if "stage" in update_data and not update_data["stage"]:
         update_data["stage"] = "I阶段"
 

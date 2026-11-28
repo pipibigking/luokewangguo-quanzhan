@@ -2,6 +2,7 @@
 import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { getMessages, createMessage, getMessageAvatars, getMessageReplies, createMessageReply } from '@/api'
 import type { Message, MessageReply } from '@/types'
+import AppIcon from '@/components/ui/AppIcon.vue'
 
 const props = defineProps<{ visible: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -84,7 +85,7 @@ async function handleSend() {
     try {
         await createMessage(nick, msg, selectedAvatar.value)
         content.value = ''
-        showToast('留言已发送 ✨', 'success')
+        showToast('留言已发送', 'success')
         startCooldown()
         await loadMessages()
     } catch (err: any) {
@@ -258,7 +259,7 @@ function getReplyAuthorName(msgId: number, replyId: number): string {
                     <span class="msg-panel-badge">{{ messages.length }}</span>
                 </div>
                 <button class="msg-panel-close" @click="emit('close')">
-                    <span>✕</span>
+                    <AppIcon name="x" :size="18" />
                 </button>
             </div>
 
@@ -270,11 +271,11 @@ function getReplyAuthorName(msgId: number, replyId: number): string {
                     加载中...
                 </div>
                 <div v-else-if="loadError" class="msg-error">
-                    <span class="error-icon">⚠️</span>
+                    <span class="error-icon"><AppIcon name="alert" :size="26" /></span>
                     {{ loadError }}
                 </div>
                 <div v-else-if="messages.length === 0" class="msg-empty">
-                    <span class="empty-icon">📝</span>
+                    <span class="empty-icon"><AppIcon name="file-text" :size="40" /></span>
                     <p>还没有留言</p>
                     <p class="empty-sub">成为第一个留言的人吧</p>
                 </div>
@@ -293,7 +294,7 @@ function getReplyAuthorName(msgId: number, replyId: number): string {
                         </div>
                         <p class="msg-bubble-text">{{ msg.content }}</p>
                         <div v-if="msg.has_reply" class="msg-reply-toggle" @click="toggleReplies(msg.id)">
-                            <span class="msg-reply-toggle-icon">{{ expandedReplies.has(msg.id) ? '▾' : '▸' }}</span>
+                            <span class="msg-reply-toggle-icon"><AppIcon :name="expandedReplies.has(msg.id) ? 'chevron-down' : 'chevron-right'" :size="12" /></span>
                             <span class="msg-reply-badge">展开查看回复</span>
                         </div>
                         <div v-if="expandedReplies.has(msg.id)" class="msg-replies">
@@ -402,7 +403,7 @@ function getReplyAuthorName(msgId: number, replyId: number): string {
             <div class="picker-dialog" @click.stop>
                 <div class="picker-header">
                     <h3>选择头像</h3>
-                    <button class="picker-close" @click="showAvatarPicker = false">×</button>
+                    <button class="picker-close" @click="showAvatarPicker = false"><AppIcon name="x" :size="16" /></button>
                 </div>
                 <div class="picker-grid">
                     <button
@@ -1367,5 +1368,219 @@ function getReplyAuthorName(msgId: number, replyId: number): string {
 .picker-dialog::-webkit-scrollbar-thumb {
     background: rgba(20, 184, 166, 0.35);
     border-radius: 2px;
+}
+
+/* ======== 移动端适配 ======== */
+@media (max-width: 768px) {
+    .msg-overlay {
+        justify-content: center;
+    }
+
+    .msg-panel {
+        width: 100%;
+        max-width: 100%;
+        height: 100%;
+        max-height: 100vh;
+        border-left: none;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .msg-panel-head {
+        padding: 14px 16px;
+    }
+
+    .msg-panel-title h2 {
+        font-size: 18px;
+    }
+
+    .msg-panel-close {
+        width: 40px;
+        height: 40px;
+        flex-shrink: 0;
+    }
+
+    .msg-list {
+        padding: 12px 14px;
+        gap: 12px;
+    }
+
+    .msg-bubble {
+        gap: 10px;
+    }
+
+    .msg-bubble-avatar {
+        width: 34px;
+        height: 34px;
+        min-width: 34px;
+    }
+
+    .msg-bubble-head {
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .msg-bubble-text {
+        font-size: 14px;
+        word-break: break-word;
+    }
+
+    .msg-input-area {
+        padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .avatar-selector {
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .avatar-options {
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .avatar-btn {
+        width: 36px;
+        height: 36px;
+    }
+
+    .msg-input-row {
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+
+    .msg-nick-input {
+        min-width: 0;
+        flex: 1 1 120px;
+        font-size: 16px;
+    }
+
+    .msg-text-input {
+        min-height: 64px;
+        font-size: 14px;
+    }
+
+    .msg-send-row {
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 10px;
+    }
+
+    .msg-send-btn {
+        padding: 10px 20px;
+    }
+
+    .picker-dialog {
+        width: 92vw;
+        max-width: 92vw;
+        padding: 18px;
+        max-height: 85vh;
+        border-radius: 16px;
+        overflow-y: auto;
+    }
+
+    .picker-grid {
+        grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+        gap: 10px;
+    }
+
+    .picker-btn img {
+        width: 44px;
+        height: 44px;
+    }
+}
+
+@media (max-width: 480px) {
+    .msg-panel-head {
+        padding: 12px 12px;
+    }
+
+    .msg-panel-title {
+        gap: 8px;
+    }
+
+    .msg-panel-title h2 {
+        font-size: 16px;
+    }
+
+    .msg-list {
+        padding: 10px 10px;
+        gap: 10px;
+    }
+
+    .msg-bubble {
+        gap: 8px;
+    }
+
+    .msg-bubble-avatar {
+        width: 30px;
+        height: 30px;
+        min-width: 30px;
+    }
+
+    .msg-bubble-name {
+        font-size: 13px;
+    }
+
+    .msg-bubble-time {
+        font-size: 11px;
+    }
+
+    .msg-bubble-text {
+        font-size: 13px;
+    }
+
+    .msg-input-area {
+        padding: 10px 10px calc(12px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .avatar-btn {
+        width: 32px;
+        height: 32px;
+    }
+
+    .selected-avatar-preview {
+        width: 32px;
+        height: 32px;
+    }
+
+    .msg-text-input {
+        min-height: 56px;
+        padding: 10px 12px;
+        font-size: 13px;
+    }
+
+    .msg-send-btn {
+        padding: 9px 16px;
+        font-size: 13px;
+    }
+
+    .msg-char-count {
+        font-size: 11px;
+    }
+
+    .picker-dialog {
+        width: 94vw;
+        max-width: 94vw;
+        padding: 14px;
+    }
+
+    .picker-grid {
+        grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+        gap: 8px;
+    }
+
+    .picker-btn {
+        padding: 8px 4px;
+    }
+
+    .picker-btn img {
+        width: 38px;
+        height: 38px;
+    }
+
+    .picker-name {
+        font-size: 10px;
+    }
 }
 </style>

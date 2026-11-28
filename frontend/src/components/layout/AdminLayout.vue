@@ -3,6 +3,7 @@ import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { logout } from '@/utils/helpers/auth'
 import { getUnreadCount } from '@/api'
+import AppIcon from '@/components/ui/AppIcon.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -112,11 +113,11 @@ function toggleSidebar() {
 
             <div class="sidebar-footer">
                 <button class="back-link" @click="goToFront">
-                    <span class="back-icon">←</span>
+                    <span class="back-icon"><AppIcon name="arrow-left" :size="16" /></span>
                     <span>返回前台</span>
                 </button>
                 <button class="logout-link" @click="handleLogout">
-                    <span class="logout-icon">🚪</span>
+                    <span class="logout-icon"><AppIcon name="logout" :size="16" /></span>
                     <span>退出登录</span>
                 </button>
             </div>
@@ -411,6 +412,8 @@ function toggleSidebar() {
 .back-icon {
     font-size: 16px;
     transition: transform 0.25s ease;
+    display: inline-flex;
+    align-items: center;
 }
 
 .back-link:hover {
@@ -446,6 +449,8 @@ function toggleSidebar() {
 .logout-icon {
     font-size: 16px;
     transition: transform 0.25s ease;
+    display: inline-flex;
+    align-items: center;
 }
 
 .logout-link:hover {
@@ -595,7 +600,10 @@ function toggleSidebar() {
     .sidebar {
         position: fixed;
         top: 0;
-        left: -220px;
+        left: -240px;
+        width: 240px;
+        min-width: 240px;
+        max-width: 82vw;
         height: 100vh;
         transition: left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
         z-index: 100;
@@ -605,9 +613,47 @@ function toggleSidebar() {
         left: 0;
     }
 
+    .sidebar-logo {
+        padding: 16px 14px 20px 14px;
+    }
+
+    .logo-text {
+        font-size: 15px;
+    }
+
+    .sidebar-nav {
+        padding: 12px 8px;
+    }
+
+    .nav-item {
+        padding: 12px 12px;
+        font-size: 14px;
+    }
+
     .sidebar-overlay,
     .main-topbar {
         display: flex;
+    }
+
+    .main-topbar {
+        min-height: 56px;
+        height: 56px;
+        padding: 0 12px;
+        gap: 10px;
+    }
+
+    .hamburger-btn {
+        width: 44px;
+        height: 44px;
+        flex-shrink: 0;
+    }
+
+    .topbar-title {
+        font-size: 15px;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     .main-content {
@@ -623,6 +669,21 @@ function toggleSidebar() {
 @media (max-width: 480px) {
     .main-content {
         padding: 16px 12px;
+    }
+
+    .sidebar {
+        width: 240px;
+        min-width: 240px;
+        max-width: 86vw;
+    }
+
+    .topbar-title {
+        font-size: 14px;
+    }
+
+    .main-area::before {
+        width: 200px;
+        height: 200px;
     }
 }
 </style>

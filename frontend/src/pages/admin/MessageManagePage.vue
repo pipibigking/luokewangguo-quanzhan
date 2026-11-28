@@ -4,6 +4,7 @@ import { getMessages, markMessageRead, markAllMessagesRead, deleteMessage, getUn
 import type { Message, MessageReply } from '@/types'
 import type { AvatarItem } from '@/api'
 import { createParticleBurst } from '@/utils/helpers/particleEffect'
+import AppIcon from '@/components/ui/AppIcon.vue'
 
 const messages = ref<Message[]>([])
 const loading = ref(true)
@@ -166,7 +167,7 @@ async function handleAvatarUpload(e: Event) {
     uploadProgress.value = '上传中...'
     try {
         await uploadMessageAvatar(file)
-        uploadProgress.value = '上传完成 ✓'
+        uploadProgress.value = '上传完成'
         await loadAvatars()
         showToast('头像上传成功', 'success')
     } catch (err) {
@@ -339,7 +340,7 @@ onMounted(async () => {
                 </div>
 
                 <div v-else-if="messages.length === 0" class="empty-state">
-                    <div class="empty-icon">💬</div>
+                    <div class="empty-icon"><AppIcon name="chat" :size="44" /></div>
                     <p class="empty-text">暂无留言</p>
                 </div>
 
@@ -371,7 +372,7 @@ onMounted(async () => {
                                     {{ expandedReplies.has(msg.id) ? '收起回复' : '查看回复' }} ({{ msg.reply_count }})
                                 </button>
                                 <button class="btn-reply-msg" @click.stop="openReplyInput(msg.id)" title="回复">回复</button>
-                                <button class="btn-delete-msg" @click.stop="confirmDelete(msg)" title="删除留言">🗑️</button>
+                                <button class="btn-delete-msg" @click.stop="confirmDelete(msg)" title="删除留言"><AppIcon name="trash" :size="14" /></button>
                             </div>
                         </div>
                         <div v-if="expandedReplies.has(msg.id)" class="replies-section">
@@ -386,7 +387,7 @@ onMounted(async () => {
                                                 <span v-else class="reply-badge admin">管理员回复</span>
                                             </div>
                                             <span class="reply-time">{{ formatReplyTime(reply.created_at) }}</span>
-                                            <button class="btn-delete-reply" @click.stop="removeReply(reply.id, msg.id)" title="删除回复">×</button>
+                                            <button class="btn-delete-reply" @click.stop="removeReply(reply.id, msg.id)" title="删除回复"><AppIcon name="x" :size="12" /></button>
                                         </div>
                                         <p class="reply-content">{{ reply.content }}</p>
                                     </div>
@@ -442,7 +443,7 @@ onMounted(async () => {
                         <div v-for="avatar in customAvatars" :key="avatar.id" class="avatar-item">
                             <div class="avatar-preview-wrap" @click="openPreview(avatar.url)">
                                 <img :src="avatar.url" :alt="avatar.name" class="avatar-preview-img" />
-                                <button class="avatar-remove-btn" @click.stop="handleDeleteCustomAvatar(avatar.id)" title="删除">×</button>
+                                <button class="avatar-remove-btn" @click.stop="handleDeleteCustomAvatar(avatar.id)" title="删除"><AppIcon name="x" :size="14" /></button>
                             </div>
                             <span class="avatar-name">{{ avatar.name }}</span>
                         </div>
@@ -455,7 +456,7 @@ onMounted(async () => {
 
         <div v-if="showDeleteConfirm" class="confirm-overlay" @click="cancelDelete">
             <div class="confirm-dialog" @click.stop>
-                <div class="confirm-icon">⚠️</div>
+                <div class="confirm-icon"><AppIcon name="alert" :size="44" /></div>
                 <p class="confirm-text">是否删除此留言？</p>
                 <p v-if="deletingMsg" class="confirm-detail">{{ deletingMsg.nickname }}：{{ deletingMsg.content?.slice(0, 30) }}{{ (deletingMsg.content?.length || 0) > 30 ? '...' : '' }}</p>
                 <div class="confirm-actions">
@@ -470,7 +471,7 @@ onMounted(async () => {
 
         <div v-if="showPreviewModal" class="preview-overlay" @click="closePreview">
             <div class="preview-content" @click.stop>
-                <button class="preview-close-btn" @click="closePreview">×</button>
+                <button class="preview-close-btn" @click="closePreview"><AppIcon name="x" :size="16" /></button>
                 <img :src="previewAvatarUrl" alt="头像预览" class="preview-image" />
             </div>
         </div>
@@ -1405,6 +1406,251 @@ onMounted(async () => {
     }
     .avatar-manage-panel {
         width: 100%;
+    }
+}
+
+/* ======== 移动端适配 ======== */
+@media (max-width: 768px) {
+    .page-header {
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 16px;
+        padding-bottom: 12px;
+    }
+
+    .page-title {
+        font-size: 20px;
+    }
+
+    .btn-read-all {
+        padding: 8px 16px;
+        font-size: 13px;
+    }
+
+    .content-layout {
+        gap: 16px;
+    }
+
+    .avatar-manage-panel {
+        padding: 14px;
+        border-radius: 14px;
+    }
+
+    .avatar-manage-title {
+        font-size: 15px;
+        margin-bottom: 12px;
+    }
+
+    .avatar-grid {
+        grid-template-columns: repeat(3, 1fr);
+        gap: 10px;
+    }
+
+    .avatar-preview-wrap {
+        width: 64px;
+        height: 64px;
+    }
+
+    .message-card {
+        padding: 14px 14px;
+        border-radius: 14px;
+    }
+
+    .message-header {
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .user-name {
+        font-size: 14px;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .message-time {
+        font-size: 12px;
+    }
+
+    .message-content {
+        font-size: 14px;
+    }
+
+    .message-footer {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .footer-actions {
+        gap: 6px;
+    }
+
+    .btn-toggle-replies,
+    .btn-reply-msg {
+        padding: 6px 10px;
+        font-size: 12px;
+    }
+
+    .btn-delete-msg {
+        width: 36px;
+        height: 36px;
+    }
+
+    .replies-section {
+        padding: 10px;
+    }
+
+    .reply-header {
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .reply-input-area {
+        padding: 10px;
+    }
+
+    .reply-target-info {
+        flex-wrap: wrap;
+    }
+
+    .reply-avatar-select {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+    }
+
+    .reply-avatar-options {
+        flex-wrap: wrap;
+    }
+
+    .reply-avatar-btn {
+        width: 32px;
+        height: 32px;
+    }
+
+    .reply-input-actions {
+        flex-wrap: wrap;
+    }
+
+    .btn-cancel-reply,
+    .btn-submit-reply {
+        flex: 1 1 0;
+        min-width: 0;
+        padding: 9px 12px;
+    }
+
+    .confirm-dialog {
+        width: 92vw;
+        max-width: 92vw;
+        padding: 24px 18px 20px;
+        max-height: 86vh;
+        overflow-y: auto;
+    }
+
+    .confirm-text {
+        font-size: 16px;
+    }
+
+    .confirm-actions {
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+
+    .confirm-btn {
+        flex: 1 1 0;
+        min-width: 0;
+        padding: 10px 14px;
+        font-size: 14px;
+    }
+
+    .preview-content {
+        max-width: 92vw;
+    }
+
+    .preview-image {
+        max-width: 100%;
+        max-height: 70vh;
+    }
+
+    .toast {
+        max-width: 92vw;
+        font-size: 13px;
+        padding: 10px 18px;
+        box-sizing: border-box;
+    }
+}
+
+@media (max-width: 480px) {
+    .page-title {
+        font-size: 18px;
+    }
+
+    .btn-read-all {
+        padding: 7px 12px;
+        font-size: 12px;
+    }
+
+    .avatar-manage-panel {
+        padding: 12px;
+    }
+
+    .avatar-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .message-card {
+        padding: 12px 12px;
+    }
+
+    .user-avatar-img {
+        width: 32px;
+        height: 32px;
+    }
+
+    .message-content {
+        font-size: 13px;
+    }
+
+    .status-tag {
+        font-size: 11px;
+        padding: 3px 10px;
+    }
+
+    .btn-toggle-replies,
+    .btn-reply-msg {
+        padding: 5px 8px;
+        font-size: 11px;
+    }
+
+    .reply-content {
+        font-size: 12px;
+    }
+
+    .reply-textarea {
+        font-size: 13px;
+        padding: 8px 10px;
+    }
+
+    .btn-cancel-reply,
+    .btn-submit-reply {
+        padding: 8px 10px;
+        font-size: 12px;
+    }
+
+    .confirm-dialog {
+        width: 94vw;
+        max-width: 94vw;
+        padding: 20px 14px 16px;
+    }
+
+    .confirm-text {
+        font-size: 15px;
+    }
+
+    .confirm-btn {
+        padding: 9px 12px;
+        font-size: 13px;
     }
 }
 </style>

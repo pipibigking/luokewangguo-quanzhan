@@ -3,10 +3,12 @@ import type { FilterOptions } from '@/types'
 import { ref } from 'vue'
 import { getAttributeIconPath } from '@/utils/constants/attributeIcons'
 
-const ATTRIBUTES = ['普', '草', '火', '水', '光', '地', '冰', '龙', '电', '毒', '虫', '武', '翼', '萌', '幽', '恶', '机', '幻']
+const ATTRIBUTES = ['普通', '草', '火', '水', '光', '地', '冰', '龙', '电', '毒', '虫', '武', '翼', '萌', '幽', '恶', '机械', '幻']
+const CATEGORIES = ['普通精灵', '传说精灵', '战令精灵', '奇遇精灵', '活动精灵']
 
 interface Props {
   groups: string[]
+  seasons: string[]
   filterOptions: FilterOptions
 }
 
@@ -32,6 +34,24 @@ const handleAttributeChange = (attribute: string | null) => {
   emit('update:filterOptions', {
     ...props.filterOptions,
     attribute
+  })
+  setTimeout(() => { isUpdating.value = false }, 200)
+}
+
+const handleSeasonChange = (season: string | null) => {
+  isUpdating.value = true
+  emit('update:filterOptions', {
+    ...props.filterOptions,
+    season
+  })
+  setTimeout(() => { isUpdating.value = false }, 200)
+}
+
+const handleCategoryChange = (category: string | null) => {
+  isUpdating.value = true
+  emit('update:filterOptions', {
+    ...props.filterOptions,
+    category
   })
   setTimeout(() => { isUpdating.value = false }, 200)
 }
@@ -103,6 +123,52 @@ const setSortPriceDesc = () => {
           :class="{ active: filterOptions.group === group, isUpdating }"
         >
           {{ group }}
+        </button>
+      </div>
+    </div>
+
+    <!-- 赛季筛选 -->
+    <div class="filter-section">
+      <span class="filter-label">赛季</span>
+      <div class="button-group">
+        <button
+          @click="handleSeasonChange(null)"
+          class="filter-button"
+          :class="{ active: !filterOptions.season, isUpdating }"
+        >
+          全部
+        </button>
+        <button
+          v-for="season in seasons"
+          :key="season"
+          @click="handleSeasonChange(season)"
+          class="filter-button"
+          :class="{ active: filterOptions.season === season, isUpdating }"
+        >
+          {{ season }}
+        </button>
+      </div>
+    </div>
+
+    <!-- 类型筛选 -->
+    <div class="filter-section">
+      <span class="filter-label">类型</span>
+      <div class="button-group">
+        <button
+          @click="handleCategoryChange(null)"
+          class="filter-button"
+          :class="{ active: !filterOptions.category, isUpdating }"
+        >
+          全部
+        </button>
+        <button
+          v-for="cat in CATEGORIES"
+          :key="cat"
+          @click="handleCategoryChange(cat)"
+          class="filter-button"
+          :class="{ active: filterOptions.category === cat, isUpdating }"
+        >
+          {{ cat }}
         </button>
       </div>
     </div>
@@ -445,5 +511,130 @@ const setSortPriceDesc = () => {
 .isUpdating {
   opacity: 0.7;
   pointer-events: none;
+}
+
+/* ======== 移动端适配 ======== */
+@media (max-width: 768px) {
+  .filter-bar {
+    padding: 16px;
+    gap: 16px;
+    border-radius: 18px;
+    margin-bottom: 20px;
+  }
+
+  .filter-section,
+  .search-section,
+  .sort-section {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .filter-label {
+    font-size: 13px;
+    min-width: 0;
+  }
+
+  .button-group {
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .filter-button {
+    padding: 8px 16px;
+    font-size: 13px;
+  }
+
+  .attribute-group {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .attribute-button {
+    padding: 7px 14px;
+    font-size: 12px;
+  }
+
+  .attribute-icon-button {
+    width: 40px;
+    height: 40px;
+    padding: 4px;
+    border-width: 2px;
+  }
+
+  .attribute-button-icon {
+    width: 26px;
+    height: 26px;
+  }
+
+  .search-box {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .search-input {
+    width: 100%;
+    padding: 12px 16px;
+    font-size: 14px;
+    min-width: 0;
+  }
+
+  .sort-button-group {
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .sort-button {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 8px 14px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 480px) {
+  .filter-bar {
+    padding: 12px;
+    gap: 12px;
+    border-radius: 14px;
+    margin-bottom: 16px;
+  }
+
+  .filter-label {
+    font-size: 12px;
+  }
+
+  .filter-button {
+    padding: 7px 12px;
+    font-size: 12px;
+  }
+
+  .attribute-button {
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+
+  .attribute-icon-button {
+    width: 34px;
+    height: 34px;
+  }
+
+  .attribute-button-icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .search-input {
+    padding: 10px 14px;
+    font-size: 13px;
+  }
+
+  .sort-button {
+    padding: 7px 10px;
+    font-size: 12px;
+  }
 }
 </style>
