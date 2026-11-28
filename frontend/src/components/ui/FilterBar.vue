@@ -81,24 +81,21 @@ const setSortDefault = () => {
   setTimeout(() => { isUpdating.value = false }, 200)
 }
 
-const setSortPriceAsc = () => {
+const setSort = (sortBy: string) => {
   isUpdating.value = true
   emit('update:filterOptions', {
     ...props.filterOptions,
-    sortBy: 'price',
-    sortOrder: 'asc'
+    sortBy,
+    sortOrder: sortBy === 'sort_order' ? 'asc' : 'desc'
   })
   setTimeout(() => { isUpdating.value = false }, 200)
 }
 
-const setSortPriceDesc = () => {
-  isUpdating.value = true
+const handleStatKeyChange = (e: Event) => {
   emit('update:filterOptions', {
     ...props.filterOptions,
-    sortBy: 'price',
-    sortOrder: 'desc'
+    statKey: (e.target as HTMLSelectElement).value
   })
-  setTimeout(() => { isUpdating.value = false }, 200)
 }
 </script>
 
@@ -223,18 +220,39 @@ const setSortPriceDesc = () => {
           默认排序
         </button>
         <button
-          @click="setSortPriceAsc"
+          @click="setSort('stats')"
           class="sort-button"
-          :class="{ active: filterOptions.sortBy === 'price' && filterOptions.sortOrder === 'asc', isUpdating }"
+          :class="{ active: filterOptions.sortBy === 'stats', isUpdating }"
         >
-          价格升序
+          种族值 ↓
+        </button>
+        <select
+          v-if="filterOptions.sortBy === 'stats'"
+          class="stat-select"
+          :value="filterOptions.statKey || 'total'"
+          @change="handleStatKeyChange"
+        >
+          <option value="total">种族值总和</option>
+          <option value="hp">生命</option>
+          <option value="atk">物攻</option>
+          <option value="matk">魔攻</option>
+          <option value="def">物防</option>
+          <option value="mdef">魔防</option>
+          <option value="spd">速度</option>
+        </select>
+        <button
+          @click="setSort('star')"
+          class="sort-button"
+          :class="{ active: filterOptions.sortBy === 'star', isUpdating }"
+        >
+          星光值 ↓
         </button>
         <button
-          @click="setSortPriceDesc"
+          @click="setSort('review')"
           class="sort-button"
-          :class="{ active: filterOptions.sortBy === 'price' && filterOptions.sortOrder === 'desc', isUpdating }"
+          :class="{ active: filterOptions.sortBy === 'review', isUpdating }"
         >
-          价格降序
+          洛克贝 ↓
         </button>
       </div>
     </div>
@@ -506,6 +524,24 @@ const setSortPriceDesc = () => {
   border-color: transparent;
   box-shadow: 0 6px 20px rgba(59, 130, 246, 0.45);
   animation: pulse-glow 2s ease-in-out infinite;
+}
+
+.stat-select {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 13px;
+  border: 1.5px solid rgba(96, 165, 250, 0.42);
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+
+.stat-select:focus {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
 }
 
 .isUpdating {

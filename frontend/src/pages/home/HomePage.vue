@@ -666,6 +666,7 @@ const filterOptions = reactive<FilterOptions>({
   search: '',
   sortBy: 'sort_order',
   sortOrder: 'asc',
+  statKey: 'total',
   attribute: null,
   season: null,
   category: null
@@ -707,14 +708,13 @@ const filteredPets = computed(() => {
     result = result.filter(pet => (pet.category || '普通精灵') === filterOptions.category)
   }
   
-  if (filterOptions.sortBy === 'price') {
-    result.sort((a, b) => {
-      if (filterOptions.sortOrder === 'asc') {
-        return a.price - b.price
-      } else {
-        return b.price - a.price
-      }
-    })
+  if (filterOptions.sortBy === 'stats') {
+    const key = (filterOptions.statKey || 'total') as keyof NonNullable<Pet['stats']>
+    result.sort((a, b) => Number(b.stats?.[key] || 0) - Number(a.stats?.[key] || 0))
+  } else if (filterOptions.sortBy === 'star') {
+    result.sort((a, b) => (b.star_value || 0) - (a.star_value || 0))
+  } else if (filterOptions.sortBy === 'review') {
+    result.sort((a, b) => (b.review_price || 0) - (a.review_price || 0))
   } else if (filterOptions.sortBy === 'sort_order') {
     result.sort((a, b) => {
       if (filterOptions.sortOrder === 'asc') {
@@ -735,7 +735,7 @@ const visiblePets = computed(() => filteredPets.value.slice(0, visibleCount.valu
 const hasMorePets = computed(() => visibleCount.value < filteredPets.value.length)
 
 watch(
-  () => [filterOptions.group, filterOptions.search, filterOptions.attribute, filterOptions.season, filterOptions.category, filterOptions.sortBy, filterOptions.sortOrder],
+  () => [filterOptions.group, filterOptions.search, filterOptions.attribute, filterOptions.season, filterOptions.category, filterOptions.sortBy, filterOptions.sortOrder, filterOptions.statKey],
   () => { visibleCount.value = PAGE_SIZE }
 )
 

@@ -44,6 +44,7 @@ export interface FilterOptions {
   attribute: string | null
   season: string | null
   category: string | null
+  statKey?: string
 }
 
 export interface Announcement {

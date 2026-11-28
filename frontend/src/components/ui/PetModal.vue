@@ -727,22 +727,23 @@ onUnmounted(() => {
 }
 
 .stats-panel {
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.9);
-    border: 1px solid rgba(59, 130, 246, 0.14);
-    padding: 12px 14px;
+    border-radius: 15px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(59, 130, 246, 0.16);
+    padding: 16px 18px 18px;
+    box-shadow: 0 6px 18px rgba(30, 64, 175, 0.06);
 }
 
 .stats-head {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding-bottom: 8px;
-    border-bottom: 1px dashed rgba(59, 130, 246, 0.18);
+    padding-bottom: 12px;
+    border-bottom: 1px dashed rgba(59, 130, 246, 0.2);
 }
 
 .stats-title {
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 800;
     letter-spacing: 2px;
     color: #0284c7;
@@ -750,47 +751,50 @@ onUnmounted(() => {
 
 .stats-total {
     margin-left: auto;
-    font-size: 22px;
+    font-size: 28px;
     font-weight: 800;
     color: #f59e0b;
     font-variant-numeric: tabular-nums;
+    line-height: 1;
 }
 
 .stats-list {
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    padding-top: 8px;
+    gap: 11px;
+    padding: 14px 0 12px;
 }
 
 .stat-row {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
+    min-height: 24px;
 }
 
 .stat-name {
-    flex: 0 0 66px;
-    font-size: 12px;
+    flex: 0 0 74px;
+    font-size: 13px;
     font-weight: 700;
     color: #334155;
 }
 
 .stat-name i {
     display: inline-block;
-    margin-left: 4px;
+    margin-left: 5px;
     font-style: normal;
-    font-size: 9px;
+    font-size: 9.5px;
     color: #94a3b8;
     letter-spacing: 0.5px;
 }
 
 .stat-track {
     flex: 1;
-    height: 9px;
+    height: 14px;
     border-radius: 999px;
     background: #e6eef8;
     overflow: hidden;
+    box-shadow: inset 0 1px 2px rgba(30, 64, 175, 0.08);
 }
 
 .stat-fill {
@@ -798,12 +802,13 @@ onUnmounted(() => {
     height: 100%;
     border-radius: inherit;
     background: linear-gradient(90deg, #67e8f9 0%, #38bdf8 55%, #818cf8 100%);
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.45);
 }
 
 .stat-number {
-    flex: 0 0 34px;
+    flex: 0 0 42px;
     text-align: right;
-    font-size: 12px;
+    font-size: 14px;
     font-weight: 800;
     color: #1e293b;
     font-variant-numeric: tabular-nums;
@@ -812,17 +817,16 @@ onUnmounted(() => {
 .stats-foot {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 18px;
-    margin-top: 10px;
-    padding-top: 8px;
-    border-top: 1px dashed rgba(59, 130, 246, 0.18);
+    gap: 8px 20px;
+    padding-top: 12px;
+    border-top: 1px dashed rgba(59, 130, 246, 0.2);
 }
 
 .foot-cell {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 11.5px;
+    font-size: 12px;
     color: #64748b;
 }
 
