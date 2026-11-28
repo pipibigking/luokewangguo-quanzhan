@@ -1,10 +1,19 @@
 <script setup lang="ts">
 import type { FilterOptions } from '@/types'
-import { ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getAttributeIconPath } from '@/utils/constants/attributeIcons'
 
 const ATTRIBUTES = ['普通', '草', '火', '水', '光', '地', '冰', '龙', '电', '毒', '虫', '武', '翼', '萌', '幽', '恶', '机械', '幻']
 const CATEGORIES = ['普通精灵', '传说精灵', '战令精灵', '奇遇精灵', '活动精灵']
+const STAT_OPTIONS = [
+  { value: 'total', label: '总和' },
+  { value: 'hp', label: '生命' },
+  { value: 'atk', label: '物攻' },
+  { value: 'matk', label: '魔攻' },
+  { value: 'def', label: '物防' },
+  { value: 'mdef', label: '魔防' },
+  { value: 'spd', label: '速度' }
+]
 
 interface Props {
   groups: string[]
@@ -20,40 +29,39 @@ const emit = defineEmits<{
 const isUpdating = ref(false)
 const searchTimeout = ref<number | null>(null)
 
-const handleGroupChange = (group: string | null) => {
+const statOpen = ref(false)
+const statSelectRef = ref<HTMLElement | null>(null)
+const currentStatLabel = computed(
+  () => STAT_OPTIONS.find(o => o.value === (props.filterOptions.statKey || 'total'))?.label || '总和'
+)
+
+const hasActiveFilter = computed(
+  () => Boolean(props.filterOptions.group || props.filterOptions.season || props.filterOptions.category || props.filterOptions.attribute || props.filterOptions.search)
+)
+
+const lock = () => {
   isUpdating.value = true
-  emit('update:filterOptions', {
-    ...props.filterOptions,
-    group
-  })
   setTimeout(() => { isUpdating.value = false }, 200)
+}
+
+const handleGroupChange = (group: string | null) => {
+  lock()
+  emit('update:filterOptions', { ...props.filterOptions, group })
 }
 
 const handleAttributeChange = (attribute: string | null) => {
-  isUpdating.value = true
-  emit('update:filterOptions', {
-    ...props.filterOptions,
-    attribute
-  })
-  setTimeout(() => { isUpdating.value = false }, 200)
+  lock()
+  emit('update:filterOptions', { ...props.filterOptions, attribute })
 }
 
 const handleSeasonChange = (season: string | null) => {
-  isUpdating.value = true
-  emit('update:filterOptions', {
-    ...props.filterOptions,
-    season
-  })
-  setTimeout(() => { isUpdating.value = false }, 200)
+  lock()
+  emit('update:filterOptions', { ...props.filterOptions, season })
 }
 
 const handleCategoryChange = (category: string | null) => {
-  isUpdating.value = true
-  emit('update:filterOptions', {
-    ...props.filterOptions,
-    category
-  })
-  setTimeout(() => { isUpdating.value = false }, 200)
+  lock()
+  emit('update:filterOptions', { ...props.filterOptions, category })
 }
 
 const handleSearchChange = (e: Event) => {
@@ -62,198 +70,229 @@ const handleSearchChange = (e: Event) => {
     clearTimeout(searchTimeout.value)
   }
   searchTimeout.value = window.setTimeout(() => {
-    isUpdating.value = true
+    lock()
     emit('update:filterOptions', {
       ...props.filterOptions,
       search: target.value
     })
-    setTimeout(() => { isUpdating.value = false }, 200)
   }, 300)
 }
 
 const setSortDefault = () => {
-  isUpdating.value = true
+  lock()
   emit('update:filterOptions', {
     ...props.filterOptions,
     sortBy: 'sort_order',
     sortOrder: 'asc'
   })
-  setTimeout(() => { isUpdating.value = false }, 200)
 }
 
 const setSort = (sortBy: string) => {
-  isUpdating.value = true
+  lock()
   emit('update:filterOptions', {
     ...props.filterOptions,
     sortBy,
     sortOrder: sortBy === 'sort_order' ? 'asc' : 'desc'
   })
-  setTimeout(() => { isUpdating.value = false }, 200)
 }
 
-const handleStatKeyChange = (e: Event) => {
+const selectStatKey = (statKey: string) => {
+  statOpen.value = false
+  emit('update:filterOptions', { ...props.filterOptions, statKey })
+}
+
+const resetAll = () => {
+  lock()
   emit('update:filterOptions', {
     ...props.filterOptions,
-    statKey: (e.target as HTMLSelectElement).value
+    group: null,
+    season: null,
+    category: null,
+    attribute: null,
+    search: ''
   })
 }
+
+const handleDocClick = (e: MouseEvent) => {
+  if (statSelectRef.value && !statSelectRef.value.contains(e.target as Node)) {
+    statOpen.value = false
+  }
+}
+
+onMounted(() => document.addEventListener('click', handleDocClick))
+onBeforeUnmount(() => {
+  document.removeEventListener('click', handleDocClick)
+  if (searchTimeout.value) clearTimeout(searchTimeout.value)
+})
 </script>
 
 <template>
-  <div class="filter-bar">
-    <!-- 分组筛选 -->
-    <div class="filter-section">
+  <div class="filter-bar" :class="{ 'is-updating': isUpdating }">
+    <!-- 分组 -->
+    <div class="filter-row">
       <span class="filter-label">分组</span>
-      <div class="button-group">
-        <button
-          @click="handleGroupChange(null)"
-          class="filter-button"
-          :class="{ active: !filterOptions.group, isUpdating }"
-        >
+      <div class="chip-group">
+        <button class="chip" :class="{ active: !filterOptions.group }" @click="handleGroupChange(null)">
           全部
         </button>
         <button
           v-for="group in groups"
           :key="group"
+          class="chip"
+          :class="{ active: filterOptions.group === group }"
           @click="handleGroupChange(group)"
-          class="filter-button"
-          :class="{ active: filterOptions.group === group, isUpdating }"
         >
           {{ group }}
         </button>
       </div>
     </div>
 
-    <!-- 赛季筛选 -->
-    <div class="filter-section">
+    <!-- 赛季 -->
+    <div class="filter-row">
       <span class="filter-label">赛季</span>
-      <div class="button-group">
-        <button
-          @click="handleSeasonChange(null)"
-          class="filter-button"
-          :class="{ active: !filterOptions.season, isUpdating }"
-        >
+      <div class="chip-group">
+        <button class="chip" :class="{ active: !filterOptions.season }" @click="handleSeasonChange(null)">
           全部
         </button>
         <button
           v-for="season in seasons"
           :key="season"
+          class="chip"
+          :class="{ active: filterOptions.season === season }"
           @click="handleSeasonChange(season)"
-          class="filter-button"
-          :class="{ active: filterOptions.season === season, isUpdating }"
         >
           {{ season }}
         </button>
       </div>
     </div>
 
-    <!-- 类型筛选 -->
-    <div class="filter-section">
+    <!-- 类型 -->
+    <div class="filter-row">
       <span class="filter-label">类型</span>
-      <div class="button-group">
-        <button
-          @click="handleCategoryChange(null)"
-          class="filter-button"
-          :class="{ active: !filterOptions.category, isUpdating }"
-        >
+      <div class="chip-group">
+        <button class="chip" :class="{ active: !filterOptions.category }" @click="handleCategoryChange(null)">
           全部
         </button>
         <button
           v-for="cat in CATEGORIES"
           :key="cat"
+          class="chip"
+          :class="{ active: filterOptions.category === cat }"
           @click="handleCategoryChange(cat)"
-          class="filter-button"
-          :class="{ active: filterOptions.category === cat, isUpdating }"
         >
           {{ cat }}
         </button>
       </div>
     </div>
 
-    <!-- 属性筛选 -->
-    <div class="filter-section">
+    <!-- 属性 -->
+    <div class="filter-row">
       <span class="filter-label">属性</span>
-      <div class="attribute-group">
-        <button
-          @click="handleAttributeChange(null)"
-          class="attribute-button"
-          :class="{ active: !filterOptions.attribute, isUpdating }"
-        >
+      <div class="attr-group">
+        <button class="chip chip--sm" :class="{ active: !filterOptions.attribute }" @click="handleAttributeChange(null)">
           全部
         </button>
         <button
           v-for="attr in ATTRIBUTES"
           :key="attr"
-          @click="handleAttributeChange(attr)"
-          class="attribute-icon-button"
-          :class="{ active: filterOptions.attribute === attr, isUpdating }"
+          class="attr-button"
+          :class="{ active: filterOptions.attribute === attr }"
           :title="attr + '系'"
+          @click="handleAttributeChange(attr)"
         >
-          <img :src="getAttributeIconPath(attr)" :alt="attr" class="attribute-button-icon" />
+          <img :src="getAttributeIconPath(attr)" :alt="attr" class="attr-icon" />
         </button>
       </div>
     </div>
 
-    <!-- 搜索 -->
-    <div class="search-section">
+    <!-- 搜索 + 排序 -->
+    <div class="filter-row filter-row--tail">
       <span class="filter-label">搜索</span>
-      <div class="search-box">
-        <input
-          type="text"
-          :value="filterOptions.search"
-          @input="handleSearchChange"
-          placeholder="输入精灵名称"
-          class="search-input"
-        />
-      </div>
-    </div>
+      <div class="tail-content">
+        <div class="search-box">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M20 20l-3.5-3.5" stroke-linecap="round" />
+          </svg>
+          <input
+            type="text"
+            :value="filterOptions.search"
+            @input="handleSearchChange"
+            placeholder="输入精灵名称"
+            class="search-input"
+          />
+        </div>
 
-    <!-- 排序 -->
-    <div class="sort-section">
-      <span class="filter-label">排序</span>
-      <div class="sort-button-group">
-        <button
-          @click="setSortDefault"
-          class="sort-button"
-          :class="{ active: filterOptions.sortBy === 'sort_order', isUpdating }"
-        >
-          默认排序
-        </button>
-        <button
-          @click="setSort('stats')"
-          class="sort-button"
-          :class="{ active: filterOptions.sortBy === 'stats', isUpdating }"
-        >
-          种族值 ↓
-        </button>
-        <select
-          v-if="filterOptions.sortBy === 'stats'"
-          class="stat-select"
-          :value="filterOptions.statKey || 'total'"
-          @change="handleStatKeyChange"
-        >
-          <option value="total">种族值总和</option>
-          <option value="hp">生命</option>
-          <option value="atk">物攻</option>
-          <option value="matk">魔攻</option>
-          <option value="def">物防</option>
-          <option value="mdef">魔防</option>
-          <option value="spd">速度</option>
-        </select>
-        <button
-          @click="setSort('star')"
-          class="sort-button"
-          :class="{ active: filterOptions.sortBy === 'star', isUpdating }"
-        >
-          星光值 ↓
-        </button>
-        <button
-          @click="setSort('review')"
-          class="sort-button"
-          :class="{ active: filterOptions.sortBy === 'review', isUpdating }"
-        >
-          洛克贝 ↓
-        </button>
+        <div class="sort-wrap">
+          <span class="sort-title">排序</span>
+          <button class="chip" :class="{ active: filterOptions.sortBy === 'sort_order' }" @click="setSortDefault">
+            默认
+          </button>
+
+          <div class="sort-with-stat" :class="{ active: filterOptions.sortBy === 'stats' }">
+            <button
+              class="chip chip--inner"
+              :class="{ active: filterOptions.sortBy === 'stats' }"
+              @click="setSort('stats')"
+            >
+              种族值
+              <span class="arrow">↓</span>
+            </button>
+
+            <div ref="statSelectRef" class="stat-select">
+              <button
+                type="button"
+                class="stat-trigger"
+                :class="{ open: statOpen, active: filterOptions.sortBy === 'stats' }"
+                @click="statOpen = !statOpen"
+              >
+                <span class="stat-trigger-label">{{ currentStatLabel }}</span>
+                <svg class="chevron" :class="{ open: statOpen }" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                  <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+
+              <transition name="drop">
+                <div v-if="statOpen" class="stat-menu">
+                  <div class="stat-menu-title">各项种族值</div>
+                  <button
+                    v-for="opt in STAT_OPTIONS"
+                    :key="opt.value"
+                    type="button"
+                    class="stat-option"
+                    :class="{ selected: (filterOptions.statKey || 'total') === opt.value }"
+                    @click="selectStatKey(opt.value)"
+                  >
+                    {{ opt.label }}
+                    <svg
+                      v-if="(filterOptions.statKey || 'total') === opt.value"
+                      class="check"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="3"
+                    >
+                      <path d="M5 13l4 4L19 7" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </div>
+              </transition>
+            </div>
+          </div>
+
+          <button class="chip" :class="{ active: filterOptions.sortBy === 'star' }" @click="setSort('star')">
+            星光值 <span class="arrow">↓</span>
+          </button>
+          <button class="chip" :class="{ active: filterOptions.sortBy === 'review' }" @click="setSort('review')">
+            洛克贝 <span class="arrow">↓</span>
+          </button>
+        </div>
+
+        <transition name="drop">
+          <button v-if="hasActiveFilter" class="reset-button" type="button" @click="resetAll">
+            重置筛选
+          </button>
+        </transition>
       </div>
     </div>
   </div>
@@ -261,416 +300,468 @@ const handleStatKeyChange = (e: Event) => {
 
 <style scoped>
 .filter-bar {
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.98) 0%, rgba(248, 249, 252, 0.95) 100%);
-  border-radius: 28px;
-  padding: 32px;
-  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 0 0 1px rgba(96, 165, 250, 0.12);
+  position: relative;
+  background: #ffffff;
+  border-radius: 20px;
+  padding: 14px 18px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  margin-bottom: 36px;
-  border: 2px solid rgba(96, 165, 250, 0.18);
+  gap: 2px;
+  margin-bottom: 24px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  box-shadow: 0 10px 28px -12px rgba(15, 23, 42, 0.18), 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: opacity 0.2s ease;
 }
 
-.filter-section {
-  display: flex;
+.filter-bar.is-updating {
+  opacity: 0.9;
+}
+
+.filter-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
   align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
+  gap: 10px;
+  padding: 5px 0;
+  min-height: 38px;
+}
+
+.filter-row + .filter-row {
+  border-top: 1px dashed rgba(148, 163, 184, 0.16);
 }
 
 .filter-label {
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 700;
-  color: #1a1a2e;
+  color: #94a3b8;
+  letter-spacing: 1px;
   white-space: nowrap;
-  min-width: 44px;
-  letter-spacing: 0.3px;
+  user-select: none;
 }
 
-.button-group {
+.chip-group {
   display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.filter-button {
-  padding: 10px 24px;
-  border-radius: 24px;
-  font-size: 14px;
-  font-weight: 700;
-  border: 2px solid #e2e8f0;
-  background: white;
-  color: #475569;
-  cursor: pointer;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  letter-spacing: 0.3px;
-  position: relative;
-  overflow: hidden;
-}
-
-.filter-button::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: -100%;
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
-  transition: left 0.5s;
-}
-
-.filter-button:hover::before {
-  left: 100%;
-}
-
-.filter-button:hover {
-  border-color: #3b82f6;
-  color: #1a1a2e;
-  transform: translateY(-3px);
-  box-shadow: 0 8px 20px rgba(59, 130, 246, 0.2);
-}
-
-.filter-button:active {
-  transform: translateY(-1px) scale(0.97);
-}
-
-.filter-button.active {
-  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-  color: white;
-  border-color: transparent;
-  box-shadow: 0 6px 20px rgba(59, 130, 246, 0.45);
-  animation: pulse-glow 2s ease-in-out infinite;
-}
-
-@keyframes pulse-glow {
-  0%, 100% {
-    box-shadow: 0 6px 20px rgba(59, 130, 246, 0.45);
-  }
-  50% {
-    box-shadow: 0 6px 30px rgba(59, 130, 246, 0.7);
-  }
-}
-
-.attribute-group {
-  display: flex;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
   align-items: center;
 }
 
-.attribute-button {
-  padding: 8px 20px;
-  border-radius: 20px;
+.chip {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 10px;
   font-size: 13px;
-  font-weight: 700;
-  border: 2px solid #e2e8f0;
-  background: white;
-  color: #475569;
+  font-weight: 600;
+  border: 1px solid transparent;
+  background: #f4f6fa;
+  color: #5b6b82;
   cursor: pointer;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  letter-spacing: 0.3px;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  line-height: 1;
 }
 
-.attribute-button:hover {
-  border-color: #3b82f6;
-  color: #1a1a2e;
-  transform: translateY(-3px);
-  box-shadow: 0 8px 20px rgba(59, 130, 246, 0.2);
+.chip:hover {
+  background: #e8eefb;
+  color: #2563eb;
 }
 
-.attribute-button:active {
-  transform: translateY(-1px) scale(0.97);
+.chip:active {
+  transform: scale(0.97);
 }
 
-.attribute-button.active {
-  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-  color: white;
-  border-color: transparent;
-  box-shadow: 0 6px 20px rgba(59, 130, 246, 0.45);
-  animation: pulse-glow 2s ease-in-out infinite;
+.chip.active {
+  background: linear-gradient(135deg, #4f9dff 0%, #2563eb 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 12px -3px rgba(37, 99, 235, 0.5);
 }
 
-.attribute-icon-button {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: 3px solid #e2e8f0;
-  background: white;
-  cursor: pointer;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+.chip--sm {
+  padding: 0 12px;
+}
+
+.arrow {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+/* 属性 */
+.attr-group {
   display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.attr-button {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: #f8fafc;
+  cursor: pointer;
+  padding: 4px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 5px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, background 0.18s ease;
 }
 
-.attribute-icon-button:hover {
-  transform: translateY(-4px) scale(1.1);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+.attr-button:hover {
+  transform: translateY(-2px);
+  border-color: #93c5fd;
+  background: #ffffff;
+  box-shadow: 0 4px 10px -2px rgba(37, 99, 235, 0.3);
+}
+
+.attr-button.active {
   border-color: #3b82f6;
+  background: #ffffff;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.22), 0 4px 12px -2px rgba(37, 99, 235, 0.45);
+  transform: translateY(-1px);
 }
 
-.attribute-icon-button.active {
-  border-color: #3b82f6;
-  box-shadow: 0 6px 20px rgba(59, 130, 246, 0.5);
-  transform: scale(1.15);
-  animation: attribute-pulse 2s ease-in-out infinite;
-}
-
-@keyframes attribute-pulse {
-  0%, 100% {
-    box-shadow: 0 6px 20px rgba(59, 130, 246, 0.5);
-    transform: scale(1.15);
-  }
-  50% {
-    box-shadow: 0 6px 28px rgba(59, 130, 246, 0.7);
-    transform: scale(1.18);
-  }
-}
-
-.attribute-button-icon {
-  width: 30px;
-  height: 30px;
+.attr-icon {
+  width: 22px;
+  height: 22px;
   object-fit: contain;
+  display: block;
 }
 
-.search-section {
+/* 尾部：搜索 + 排序 */
+.tail-content {
   display: flex;
   align-items: center;
   gap: 14px;
-  flex: 1;
-  min-width: 300px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .search-box {
-  flex: 1;
+  position: relative;
+  flex: 1 1 220px;
+  max-width: 280px;
+  min-width: 160px;
+}
+
+.search-icon {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 15px;
+  height: 15px;
+  color: #a8b4c6;
+  pointer-events: none;
 }
 
 .search-input {
   width: 100%;
-  padding: 14px 24px;
-  border-radius: 24px;
-  border: 2px solid #e2e8f0;
-  font-size: 15px;
-  transition: all 0.3s ease;
-  outline: none;
-  background: #fafbff;
+  height: 32px;
+  padding: 0 12px 0 32px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: #f8fafc;
+  font-size: 13px;
   font-weight: 500;
+  color: #1e293b;
+  outline: none;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.search-input::placeholder {
+  color: #a8b4c6;
 }
 
 .search-input:focus {
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 5px rgba(59, 130, 246, 0.18);
-  background: white;
+  border-color: #93c5fd;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14);
 }
 
-.sort-section {
+.sort-wrap {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
-.sort-button-group {
-  display: flex;
-  gap: 8px;
+.sort-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #b6c2d2;
+  padding-right: 2px;
+  user-select: none;
 }
 
-.sort-button {
-  padding: 10px 24px;
-  border-radius: 24px;
-  font-size: 14px;
-  font-weight: 700;
-  border: 2px solid #e2e8f0;
-  background: white;
-  color: #475569;
-  cursor: pointer;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  letter-spacing: 0.3px;
-  position: relative;
-  overflow: hidden;
+/* 种族值 + 统计项选择 */
+.sort-with-stat {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 10px;
+  background: #f4f6fa;
+  transition: background 0.18s ease;
 }
 
-.sort-button::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: -100%;
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
-  transition: left 0.5s;
+.sort-with-stat.active {
+  background: linear-gradient(135deg, rgba(79, 157, 255, 0.14), rgba(37, 99, 235, 0.14));
 }
 
-.sort-button:hover::before {
-  left: 100%;
+.chip--inner {
+  background: transparent;
 }
 
-.sort-button:hover {
-  border-color: #3b82f6;
-  color: #1a1a2e;
-  transform: translateY(-3px);
-  box-shadow: 0 8px 20px rgba(59, 130, 246, 0.2);
+.chip--inner:hover {
+  background: rgba(37, 99, 235, 0.08);
 }
 
-.sort-button:active {
-  transform: translateY(-1px) scale(0.97);
-}
-
-.sort-button.active {
-  background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
-  color: white;
-  border-color: transparent;
-  box-shadow: 0 6px 20px rgba(59, 130, 246, 0.45);
-  animation: pulse-glow 2s ease-in-out infinite;
+.chip--inner.active {
+  background: linear-gradient(135deg, #4f9dff 0%, #2563eb 100%);
+  box-shadow: 0 4px 12px -3px rgba(37, 99, 235, 0.5);
+  border-radius: 10px 0 0 10px;
 }
 
 .stat-select {
-  height: 40px;
-  padding: 0 12px;
-  border-radius: 13px;
-  border: 1.5px solid rgba(96, 165, 250, 0.42);
-  background: #ffffff;
-  color: #0f172a;
+  position: relative;
+  display: inline-flex;
+}
+
+.stat-trigger {
+  height: 30px;
+  min-width: 86px;
+  padding: 0 8px 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  border: none;
+  border-left: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 0 10px 10px 0;
+  background: transparent;
+  color: #64748b;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  outline: none;
+  transition: color 0.18s ease, background 0.18s ease;
 }
 
-.stat-select:focus {
-  border-color: #38bdf8;
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+.stat-trigger:hover {
+  color: #2563eb;
+  background: rgba(37, 99, 235, 0.08);
 }
 
-.isUpdating {
-  opacity: 0.7;
-  pointer-events: none;
+.stat-trigger.active {
+  color: #2563eb;
+  border-left-color: rgba(37, 99, 235, 0.28);
+  font-weight: 700;
 }
 
-/* ======== 移动端适配 ======== */
+.stat-trigger.open {
+  background: rgba(37, 99, 235, 0.12);
+}
+
+.stat-trigger-label {
+  white-space: nowrap;
+}
+
+.chevron {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  transition: transform 0.2s ease;
+  opacity: 0.75;
+}
+
+.chevron.open {
+  transform: rotate(180deg);
+}
+
+.stat-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  min-width: 132px;
+  padding: 5px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  box-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.24);
+}
+
+.stat-menu-title {
+  padding: 5px 8px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #b6c2d2;
+  letter-spacing: 0.5px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  margin-bottom: 4px;
+  white-space: nowrap;
+}
+
+.stat-option {
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.stat-option:hover {
+  background: #f1f5fb;
+  color: #2563eb;
+}
+
+.stat-option.selected {
+  color: #2563eb;
+  background: rgba(59, 130, 246, 0.1);
+}
+
+.check {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.drop-enter-active,
+.drop-leave-active {
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  transform-origin: top right;
+}
+
+.drop-enter-from,
+.drop-leave-to {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.96);
+}
+
+/* 重置按钮 */
+.reset-button {
+  margin-left: auto;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: #ffffff;
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  white-space: nowrap;
+}
+
+.reset-button:hover {
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.4);
+  background: rgba(239, 68, 68, 0.06);
+}
+
+/* ======== 移动端 ======== */
 @media (max-width: 768px) {
   .filter-bar {
-    padding: 16px;
-    gap: 16px;
-    border-radius: 18px;
-    margin-bottom: 20px;
+    padding: 12px 14px;
+    border-radius: 16px;
+    margin-bottom: 18px;
   }
 
-  .filter-section,
-  .search-section,
-  .sort-section {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    width: 100%;
-    min-width: 0;
+  .filter-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+    padding: 7px 0;
+    min-height: 0;
   }
 
   .filter-label {
-    font-size: 13px;
-    min-width: 0;
+    font-size: 11px;
+    letter-spacing: 0.5px;
   }
 
-  .button-group {
-    gap: 8px;
-    min-width: 0;
+  .chip-group,
+  .attr-group {
+    gap: 5px;
   }
 
-  .filter-button {
-    padding: 8px 16px;
-    font-size: 13px;
-  }
-
-  .attribute-group {
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .attribute-button {
-    padding: 7px 14px;
+  .chip {
+    height: 28px;
+    padding: 0 11px;
     font-size: 12px;
   }
 
-  .attribute-icon-button {
-    width: 40px;
-    height: 40px;
-    padding: 4px;
-    border-width: 2px;
+  .attr-button {
+    width: 30px;
+    height: 30px;
+    padding: 3px;
   }
 
-  .attribute-button-icon {
-    width: 26px;
-    height: 26px;
+  .attr-icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  .tail-content {
+    gap: 8px;
   }
 
   .search-box {
-    width: 100%;
-    min-width: 0;
+    flex: 1 1 100%;
+    max-width: none;
   }
 
-  .search-input {
-    width: 100%;
-    padding: 12px 16px;
-    font-size: 14px;
-    min-width: 0;
+  .sort-title {
+    display: none;
   }
 
-  .sort-button-group {
-    flex-wrap: wrap;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .sort-button {
-    flex: 1 1 auto;
-    min-width: 0;
-    padding: 8px 14px;
-    font-size: 13px;
+  .stat-trigger {
+    min-width: 78px;
+    font-size: 12px;
   }
 }
 
 @media (max-width: 480px) {
   .filter-bar {
-    padding: 12px;
-    gap: 12px;
+    padding: 10px 12px;
     border-radius: 14px;
-    margin-bottom: 16px;
+    margin-bottom: 14px;
   }
 
-  .filter-label {
-    font-size: 12px;
+  .chip {
+    height: 26px;
+    padding: 0 9px;
+    font-size: 11.5px;
   }
 
-  .filter-button {
-    padding: 7px 12px;
-    font-size: 12px;
+  .attr-button {
+    width: 27px;
+    height: 27px;
+    padding: 2px;
   }
 
-  .attribute-button {
-    padding: 6px 10px;
+  .attr-icon {
+    width: 19px;
+    height: 19px;
+  }
+
+  .reset-button {
+    height: 26px;
     font-size: 11px;
-  }
-
-  .attribute-icon-button {
-    width: 34px;
-    height: 34px;
-  }
-
-  .attribute-button-icon {
-    width: 22px;
-    height: 22px;
-  }
-
-  .search-input {
-    padding: 10px 14px;
-    font-size: 13px;
-  }
-
-  .sort-button {
-    padding: 7px 10px;
-    font-size: 12px;
+    margin-left: 0;
   }
 }
 </style>

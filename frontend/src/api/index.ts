@@ -113,6 +113,11 @@ export async function renameGroup(groupName: string, newName: string): Promise<{
     return response.data
 }
 
+export async function deleteGroup(groupName: string, moveTo = '草稿'): Promise<{ message: string; moved: number }> {
+    const response = await api.delete(`/groups/${encodeURIComponent(groupName)}`, { params: { move_to: moveTo } })
+    return response.data
+}
+
 // ======== 管理员账号 API ========
 
 export interface AdminAccount {

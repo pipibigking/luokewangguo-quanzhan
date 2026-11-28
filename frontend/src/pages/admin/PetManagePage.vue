@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted, onUnmounted, watch, computed, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getPets, getGroups, createPet, updatePet, deletePet, togglePetActive, batchActivatePets, batchDeactivatePets, renameGroup, batchUpdateSortOrder, uploadImage } from '@/api'
+import { getPets, getGroups, createPet, updatePet, deletePet, togglePetActive, batchActivatePets, batchDeactivatePets, renameGroup, deleteGroup, batchUpdateSortOrder, uploadImage } from '@/api'
 import Sortable from 'sortablejs'
 import type { Pet } from '@/types'
 import { getGroupColor as getGroupColorUtil, saveGroupColor, initGroupColors } from '@/utils/constants/groupColors'
@@ -55,7 +55,23 @@ interface PetFormData {
     is_custom_group: boolean
     custom_group: string
     custom_group_color: string
+    // 外观
+    portrait_url: string
+    egg_image: string
+    // 战斗
+    stats: Record<string, number>
+    height_weight: string
+    egg_group: string
+    trait_name: string
+    trait_desc: string
+    trait_icon: string
+    // 获取
+    star_value: number
+    review_price: number
+    source_url: string
 }
+
+const emptyStats = (): Record<string, number> => ({ hp: 0, atk: 0, matk: 0, def: 0, mdef: 0, spd: 0 })
 
 const emptyForm = (): PetFormData => ({
     name: '',
@@ -72,10 +88,57 @@ const emptyForm = (): PetFormData => ({
     is_active: true,
     is_custom_group: false,
     custom_group: '',
-    custom_group_color: '#6366F1'
+    custom_group_color: '#6366F1',
+    portrait_url: '',
+    egg_image: '',
+    stats: emptyStats(),
+    height_weight: '',
+    egg_group: '',
+    trait_name: '',
+    trait_desc: '',
+    trait_icon: '',
+    star_value: 0,
+    review_price: 0,
+    source_url: ''
 })
 
 const stageOptions = ['I阶段', 'II阶段', 'III阶段', '首领化']
+
+// 精灵类型 → 专属字段区块（不同类型填写方式不同）
+const CATEGORIES = ['普通精灵', '传说精灵', '战令精灵', '奇遇精灵', '活动精灵']
+const CATEGORY_META: Record<string, { hint: string; combat: boolean; appearance: boolean; obtain: boolean; extra: string }> = {
+    '普通精灵': { hint: '常规精灵：建议补全种族值、特性、蛋组，详情页展示最完整', combat: true, appearance: true, obtain: true, extra: '' },
+    '传说精灵': { hint: '传说精灵：建议补全星光值与洛克贝，突出稀有度', combat: true, appearance: true, obtain: true, extra: 'star' },
+    '战令精灵': { hint: '战令精灵：记得填写战令期数（赛季），否则首页赛季筛选看不到它', combat: true, appearance: true, obtain: true, extra: 'season' },
+    '奇遇精灵': { hint: '奇遇精灵：建议填写获取来源链接，方便玩家查证', combat: true, appearance: true, obtain: true, extra: 'source' },
+    '活动精灵': { hint: '活动精灵：通常只填基础信息 + 活动赛季/来源，战斗数据可后补', combat: false, appearance: false, obtain: true, extra: 'season' }
+}
+
+const categoryMeta = computed(() => CATEGORY_META[formData.category] || CATEGORY_META['普通精灵'])
+const statTotal = computed(() =>
+    ['hp', 'atk', 'matk', 'def', 'mdef', 'spd'].reduce((sum, k) => sum + (Number(formData.stats[k]) || 0), 0)
+)
+
+const groupOptions = computed(() => groups.value.map(g => ({ value: g, label: g, color: getGroupColorUtil(g) })))
+const groupFilterOptions = computed(() => [{ value: '', label: '全部分组' }, ...groupOptions.value])
+const categoryOptions = computed(() => CATEGORIES.map(c => ({ value: c, label: c })))
+const stageSelectOptions = computed(() => stageOptions.map(s => ({ value: s, label: s })))
+const formGroupOptions = computed(() => [
+    ...groupOptions.value,
+    { value: '__custom__', label: '＋ 自定义分组' }
+])
+
+function setFormGroup(value: string | null) {
+    const v = value || ''
+    if (v === '__custom__') {
+        formData.is_custom_group = true
+        formData.group = ''
+        return
+    }
+    formData.is_custom_group = false
+    formData.group = v
+    formData.custom_group = ''
+}
 
 const pets = ref<Pet[]>([])
 const groups = ref<string[]>([])
@@ -304,6 +367,20 @@ async function loadGroups() {
     }
 }
 
+function fillExtraFields(pet: Pet) {
+    formData.portrait_url = pet.portrait_url || ''
+    formData.egg_image = pet.egg_image || ''
+    formData.stats = { ...emptyStats(), ...(pet.stats || {}) }
+    formData.height_weight = pet.height_weight || ''
+    formData.egg_group = pet.egg_group || ''
+    formData.trait_name = pet.trait_name || ''
+    formData.trait_desc = pet.trait_desc || ''
+    formData.trait_icon = pet.trait_icon || ''
+    formData.star_value = pet.star_value || 0
+    formData.review_price = pet.review_price || 0
+    formData.source_url = pet.source_url || ''
+}
+
 function openAddModal() {
     editingPetId.value = null
     formTitle.value = showDraftOnly.value ? '新建草稿' : '添加精灵'
@@ -335,6 +412,7 @@ function openEditModal(pet: Pet) {
     formData.custom_group = isCustom ? pet.group : ''
     formData.group = isCustom ? '' : pet.group
     formData.custom_group_color = getGroupColorUtil(pet.group)
+    fillExtraFields(pet)
     showFormModal.value = true
 }
 
@@ -356,6 +434,7 @@ function completeDraft(pet: Pet) {
     formData.custom_group = ''
     formData.group = pet.group !== '草稿' ? pet.group : ''
     formData.custom_group_color = '#6366F1'
+    fillExtraFields(pet)
     showFormModal.value = true
 }
 
@@ -741,7 +820,18 @@ async function handleFormSubmit() {
             season: formData.season.trim(),
             dex_number: formData.dex_number.trim(),
             category: formData.category,
-            is_active: formData.is_active
+            is_active: formData.is_active,
+            portrait_url: formData.portrait_url.trim(),
+            egg_image: formData.egg_image.trim(),
+            source_url: formData.source_url.trim(),
+            stats: { ...formData.stats, total: statTotal.value },
+            height_weight: formData.height_weight.trim(),
+            egg_group: formData.egg_group.trim(),
+            trait_name: formData.trait_name.trim(),
+            trait_desc: formData.trait_desc.trim(),
+            trait_icon: formData.trait_icon.trim(),
+            star_value: formData.star_value,
+            review_price: formData.review_price
         }
 
         if (editingPetId.value) {
@@ -786,6 +876,18 @@ async function handleSaveDraft() {
             if (formData.stage) payload.stage = formData.stage
             if (formData.season.trim()) payload.season = formData.season.trim()
             if (formData.dex_number.trim()) payload.dex_number = formData.dex_number.trim()
+            payload.category = formData.category
+            payload.stats = { ...formData.stats, total: statTotal.value }
+            if (formData.portrait_url.trim()) payload.portrait_url = formData.portrait_url.trim()
+            if (formData.egg_image.trim()) payload.egg_image = formData.egg_image.trim()
+            if (formData.source_url.trim()) payload.source_url = formData.source_url.trim()
+            if (formData.height_weight.trim()) payload.height_weight = formData.height_weight.trim()
+            if (formData.egg_group.trim()) payload.egg_group = formData.egg_group.trim()
+            if (formData.trait_name.trim()) payload.trait_name = formData.trait_name.trim()
+            if (formData.trait_desc.trim()) payload.trait_desc = formData.trait_desc.trim()
+            if (formData.trait_icon.trim()) payload.trait_icon = formData.trait_icon.trim()
+            if (formData.star_value) payload.star_value = formData.star_value
+            if (formData.review_price) payload.review_price = formData.review_price
 
             await updatePet(editingPetId.value, payload as Partial<Pet>)
             showToast('精灵已存为草稿', 'success')
@@ -802,7 +904,18 @@ async function handleSaveDraft() {
                 season: formData.season.trim(),
                 dex_number: formData.dex_number.trim(),
                 category: formData.category,
-                is_active: false
+                is_active: false,
+                portrait_url: formData.portrait_url.trim(),
+                egg_image: formData.egg_image.trim(),
+                source_url: formData.source_url.trim(),
+                stats: { ...formData.stats, total: statTotal.value },
+                height_weight: formData.height_weight.trim(),
+                egg_group: formData.egg_group.trim(),
+                trait_name: formData.trait_name.trim(),
+                trait_desc: formData.trait_desc.trim(),
+                trait_icon: formData.trait_icon.trim(),
+                star_value: formData.star_value,
+                review_price: formData.review_price
             }
             await createPet(payload as Parameters<typeof createPet>[0])
             showToast('精灵草稿已保存', 'success')
@@ -1040,6 +1153,35 @@ function handleRenameKeydown(oldName: string, event: KeyboardEvent) {
     }
 }
 
+// ======== 删除分组 ========
+const deletingGroupName = ref<string | null>(null)
+const groupDeleteSubmitting = ref(false)
+
+function confirmDeleteGroup(group: string) {
+    deletingGroupName.value = group
+}
+
+function cancelDeleteGroup() {
+    deletingGroupName.value = null
+}
+
+async function handleDeleteGroup() {
+    const group = deletingGroupName.value
+    if (!group || groupDeleteSubmitting.value) return
+    groupDeleteSubmitting.value = true
+    try {
+        const result = await deleteGroup(group, '草稿')
+        showToast(result?.message || `分组 "${group}" 已删除`, 'success')
+        deletingGroupName.value = null
+        await loadPets()
+        await loadGroups()
+    } catch (err: any) {
+        showToast(err?.response?.data?.detail || '删除分组失败', 'error')
+    } finally {
+        groupDeleteSubmitting.value = false
+    }
+}
+
 watch(debouncedSearch, () => {}, { flush: 'post' })
 watch(filteredPets, () => { initDragSort() }, { flush: 'post' })
 
@@ -1232,6 +1374,12 @@ onUnmounted(() => {
                             @click="startRenameGroup(group)"
                             title="重命名分组"
                         ><AppIcon name="pencil" :size="14" /></button>
+                        <button
+                            v-if="editingGroupName !== group && group !== '草稿'"
+                            class="btn-delete-group"
+                            @click="confirmDeleteGroup(group)"
+                            title="删除分组（组内精灵移入草稿箱）"
+                        ><AppIcon name="trash" :size="14" /></button>
                     </div>
                     <div class="color-card-body">
                         <input
@@ -1853,6 +2001,34 @@ onUnmounted(() => {
                 </div>
             </div>
         </div>
+
+        <!-- 删除分组确认弹窗 -->
+        <div v-if="deletingGroupName" class="modal-overlay">
+            <div class="modal-card modal-confirm">
+                <div class="modal-header modal-header-danger">
+                    <h3 class="modal-title">删除分组</h3>
+                    <button class="modal-close" @click="cancelDeleteGroup"><AppIcon name="x" :size="18" /></button>
+                </div>
+                <div class="modal-body confirm-body">
+                    <div class="confirm-icon"><AppIcon name="folder-open" :size="44" /></div>
+                    <p class="confirm-text">
+                        确定删除分组 <strong>"{{ deletingGroupName }}"</strong> 吗？
+                    </p>
+                    <p class="confirm-hint">该分组下的精灵会全部移入「草稿箱」，不会丢失</p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn-cancel" @click="cancelDeleteGroup">取消</button>
+                    <button
+                        class="btn-save btn-danger"
+                        :disabled="groupDeleteSubmitting"
+                        @click="handleDeleteGroup"
+                    >
+                        <span v-if="groupDeleteSubmitting" class="btn-spinner"></span>
+                        {{ groupDeleteSubmitting ? '删除中...' : '确认删除' }}
+                    </button>
+                </div>
+            </div>
+        </div>
     </div>
 </template>
 
@@ -2081,6 +2257,11 @@ onUnmounted(() => {
     font-size: 14px;
     font-weight: 700;
     color: #1e293b;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .group-name-editable {
@@ -2129,6 +2310,27 @@ onUnmounted(() => {
 .btn-rename-group:hover {
     background: rgba(37, 99, 235, 0.1);
     color: #2563eb;
+}
+
+.btn-delete-group {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: #94a3b8;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.btn-delete-group:hover {
+    background: rgba(239, 68, 68, 0.12);
+    color: #ef4444;
 }
 
 .color-card-body {

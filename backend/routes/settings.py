@@ -54,6 +54,28 @@ def rename_group(group_name: str, body: GroupRename):
     return {"message": f"已将 {updated} 只精灵从 '{group_name}' 移至 '{new_name}'", "old_name": group_name, "new_name": new_name}
 
 
+@router.delete("/groups/{group_name}")
+def delete_group(group_name: str, move_to: str = Query("草稿")):
+    """删除分组：组内精灵会整体转移到 move_to 指定的分组（默认草稿）。"""
+    db = SessionLocal()
+    move_to = (move_to or "草稿").strip()
+    if move_to == group_name:
+        db.close()
+        raise HTTPException(status_code=400, detail="转移目标不能是当前分组")
+    moved = db.query(Pet).filter(Pet.group == group_name).update({"group": move_to})
+    color_record = db.query(GroupColor).filter(GroupColor.group_name == group_name).first()
+    if color_record:
+        db.delete(color_record)
+    db.commit()
+    db.close()
+    return {
+        "message": f"已删除分组 '{group_name}'，{moved} 只精灵转移至 '{move_to}'",
+        "group_name": group_name,
+        "move_to": move_to,
+        "moved": moved,
+    }
+
+
 @router.get("/group-colors")
 def get_group_colors():
     db = SessionLocal()

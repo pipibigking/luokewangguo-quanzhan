@@ -674,8 +674,18 @@ const filterOptions = reactive<FilterOptions>({
 
 const seasons = computed(() => {
   const set = new Set<string>()
-  pets.value.forEach(p => { if (p.season) set.add(p.season) })
-  return Array.from(set).sort()
+  pets.value.forEach(p => {
+    const season = (p.season || '').trim()
+    // 无赛季归属的精灵（多为活动精灵）不在赛季筛选中展示
+    if (!season || season.toLowerCase() === 'none') return
+    set.add(season)
+  })
+  return Array.from(set).sort((a, b) => {
+    const na = Number(a.replace(/\D/g, ''))
+    const nb = Number(b.replace(/\D/g, ''))
+    if (!Number.isNaN(na) && !Number.isNaN(nb) && na !== nb) return na - nb
+    return a.localeCompare(b, 'zh-CN')
+  })
 })
 
 const titleText = '笑笑&屁屁-洛克王国世界'
@@ -1180,6 +1190,9 @@ body {
 /* Filter wrapper */
 .filter-wrapper {
   opacity: 1;
+  position: relative;
+  /* 高于精灵卡片，避免筛选下拉层被卡片遮挡 */
+  z-index: 20;
   animation: filterSlideIn 0.8s ease-out 0.5s both;
 }
 
