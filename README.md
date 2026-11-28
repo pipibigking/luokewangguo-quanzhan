@@ -34,6 +34,23 @@
 
 ---
 
+## 🚀 部署（腾讯云 CloudBase 云托管）
+
+项目已内置容器化部署能力，前后端同一个镜像、同一个域名，登录与后台管理均可正常使用。
+
+```bash
+# 1. 环境变量（云托管「服务配置」中填写）
+DATABASE_URL=mysql+pymysql://<用户名>:<密码>@<MySQL地址>:3306/<库名>?charset=utf8mb4
+PORT=80
+```
+
+- `Dockerfile`：Node 20 构建前端 → Python 3.12 运行 FastAPI，产物同时包含 `images/` 静态资源
+- `backend/bootstrap.py`：容器启动时自动建表、补齐缺失字段，并在表为空时从 `backend/seed/seed.json` 导入 246 只精灵与站点配置（幂等，可重复启动）
+- 未设置 `DATABASE_URL` 时自动回退到本地 SQLite，因此本地开发无需任何改动
+- 上传的图片写入容器内 `images/uploads`，容器重建会丢失；正式使用建议后续接入对象存储
+
+---
+
 ## 🌐 在线预览
 
 公开访问地址：<https://37mjribi0p9pnyiaa46.traesite.cn>
