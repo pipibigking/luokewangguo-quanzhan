@@ -255,7 +255,9 @@ onUnmounted(() => {
                             <div class="stats-list">
                                 <div v-for="row in statRows" :key="row.key" class="stat-row">
                                     <span class="stat-name">
-                                        <img class="stat-ico" :src="`/images/stat-icons/${row.key}.png`" :alt="row.label" loading="lazy" />
+                                        <span class="stat-ico-badge" :class="`stat-ico--${row.key}`">
+                                            <img class="stat-ico" :src="`/images/stat-icons/${row.key}.png`" :alt="row.label" loading="lazy" />
+                                        </span>
                                         {{ row.label }}<i>{{ row.code }}</i>
                                     </span>
                                     <span class="stat-track"><span class="stat-fill" :style="{ width: barWidth(row.value) }"></span></span>
@@ -766,20 +768,56 @@ onUnmounted(() => {
 }
 
 .stat-name {
-    flex: 0 0 96px;
+    flex: 0 0 118px;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     font-size: 13px;
     font-weight: 700;
     color: #334155;
 }
 
-.stat-ico {
-    width: 17px;
-    height: 17px;
-    object-fit: contain;
+/* wiki 素材是白色图标，需用彩色底衬托 */
+.stat-ico-badge {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+
+.stat-ico {
+    width: 20px;
+    height: 20px;
+    object-fit: contain;
+    display: block;
+}
+
+.stat-ico--hp {
+    background: linear-gradient(135deg, #f87171, #ef4444);
+}
+
+.stat-ico--atk {
+    background: linear-gradient(135deg, #fbbf24, #f97316);
+}
+
+.stat-ico--matk {
+    background: linear-gradient(135deg, #a78bfa, #8b5cf6);
+}
+
+.stat-ico--def {
+    background: linear-gradient(135deg, #60a5fa, #2563eb);
+}
+
+.stat-ico--mdef {
+    background: linear-gradient(135deg, #22d3ee, #0891b2);
+}
+
+.stat-ico--spd {
+    background: linear-gradient(135deg, #34d399, #10b981);
 }
 
 .stat-name i {
