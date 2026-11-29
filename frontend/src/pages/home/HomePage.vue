@@ -618,6 +618,18 @@ function loadMorePets() {
   visibleCount.value += PAGE_SIZE
 }
 
+// 兼容后台录入时漏写前导斜杠的图片地址
+function normalizeImagePaths(pet: Pet): Pet {
+  const fix = (url?: string) => (url && !url.startsWith('/') && !/^https?:\/\//i.test(url) ? `/${url}` : url)
+  return {
+    ...pet,
+    image_url: fix(pet.image_url) || '',
+    portrait_url: fix(pet.portrait_url) || '',
+    egg_image: fix(pet.egg_image) || '',
+    trait_icon: fix(pet.trait_icon) || ''
+  }
+}
+
 async function loadPets() {
   loading.value = true
   error.value = ''
@@ -630,7 +642,7 @@ async function loadPets() {
       filterOptions.attribute || undefined,
       false
     )
-    pets.value = data
+    pets.value = data.map(normalizeImagePaths)
   } catch (err) {
     error.value = '加载精灵数据失败，请检查后端服务是否启动'
     console.error(err)

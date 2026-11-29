@@ -10,7 +10,6 @@ frontend/.vite
 backend/system_data.db
 backend/.env
 images/pets
-images/pets_shiny
 md
 .uploads
 Dockerfile

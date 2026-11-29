@@ -254,7 +254,10 @@ onUnmounted(() => {
                             </div>
                             <div class="stats-list">
                                 <div v-for="row in statRows" :key="row.key" class="stat-row">
-                                    <span class="stat-name">{{ row.label }}<i>{{ row.code }}</i></span>
+                                    <span class="stat-name">
+                                        <img class="stat-ico" :src="`/images/stat-icons/${row.key}.png`" :alt="row.label" loading="lazy" />
+                                        {{ row.label }}<i>{{ row.code }}</i>
+                                    </span>
                                     <span class="stat-track"><span class="stat-fill" :style="{ width: barWidth(row.value) }"></span></span>
                                     <span class="stat-number">{{ row.value }}</span>
                                 </div>
@@ -763,10 +766,20 @@ onUnmounted(() => {
 }
 
 .stat-name {
-    flex: 0 0 74px;
+    flex: 0 0 96px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-size: 13px;
     font-weight: 700;
     color: #334155;
+}
+
+.stat-ico {
+    width: 17px;
+    height: 17px;
+    object-fit: contain;
+    flex-shrink: 0;
 }
 
 .stat-name i {
