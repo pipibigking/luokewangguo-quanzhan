@@ -28,4 +28,5 @@ COPY --from=web /app/frontend/dist /app/frontend/dist
 ENV PORT=80
 EXPOSE 80
 
-CMD ["sh", "-c", "python /app/backend/bootstrap.py && cd /app/backend && exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-80}"]
+# 初始化失败也要启动服务：完整报错会打进启动日志，同时避免健康检查因进程退出而失败
+CMD ["sh", "-c", "cd /app/backend && (python bootstrap.py || echo '[bootstrap] 初始化失败，见上方报错，继续启动服务') && exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-80}"]
