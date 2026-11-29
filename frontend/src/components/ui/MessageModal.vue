@@ -502,10 +502,6 @@ function getReplyAuthorName(msgId: number, replyId: number): string {
     letter-spacing: 2px;
 }
 
-.msg-panel-icon {
-    font-size: 24px;
-}
-
 .msg-panel-badge {
     font-size: 12px;
     font-weight: 700;

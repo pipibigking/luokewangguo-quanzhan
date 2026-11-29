@@ -9,7 +9,6 @@ class PetCreate(BaseModel):
     price: int
     attributes: list = []
     description: str = ""
-    abilities: list = []
     stage: str = "I阶段"
     season: str = ""
     dex_number: str = ""
@@ -35,7 +34,6 @@ class PetUpdate(BaseModel):
     price: Optional[int] = None
     attributes: Optional[list] = None
     description: Optional[str] = None
-    abilities: Optional[list] = None
     stage: Optional[str] = None
     season: Optional[str] = None
     dex_number: Optional[str] = None

@@ -16,7 +16,6 @@ export interface Pet {
   price: number
   attributes: string[]
   description: string
-  abilities: string[]
   stage: string
   season?: string
   dex_number?: string
@@ -44,6 +43,7 @@ export interface FilterOptions {
   attribute: string | null
   season: string | null
   category: string | null
+  stage: string | null
   statKey?: string
 }
 

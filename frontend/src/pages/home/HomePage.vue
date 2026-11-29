@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted, onUnmounted, watch, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { getPets, getGroups, getSiteConfig, getCachedSiteConfig } from '@/api'
+import { getPets, getSiteConfig, getCachedSiteConfig } from '@/api'
 import type { Pet, FilterOptions } from '@/types'
 import { initGroupColors } from '@/utils/constants/groupColors'
 import PetCard from '@/components/ui/PetCard.vue'
@@ -15,14 +15,12 @@ import AppIcon from '@/components/ui/AppIcon.vue'
 const router = useRouter()
 
 const pets = ref<Pet[]>([])
-const groups = ref<string[]>([])
 const loading = ref(true)
 const error = ref('')
 const selectedPet = ref<Pet | null>(null)
 const showModal = ref(false)
 const showMessageModal = ref(false)
 const canvasBgRef = ref<HTMLCanvasElement | null>(null)
-const canvasSnowRef = ref<HTMLCanvasElement | null>(null)
 const titleIconSrc = '/images/balls/棱镜球.png'
 const prismBallRef = ref<HTMLElement | null>(null)
 const cachedConfig = getCachedSiteConfig()
@@ -518,149 +516,7 @@ function destroyBg() {
   netParticles = []; bgCtx = null
 }
 
-/* ======== Header 多元素粒子雪花特效 ======== */
-interface HeaderSnow {
-  x: number; y: number; size: number; speed: number; wind: number
-  opacity: number; swing: number; swingT: number; rotation: number; rotSpeed: number
-  imgIndex: number
-}
-
-let snowAnimId = 0
-let snowCtx: CanvasRenderingContext2D | null = null
-let snowW = 0; let snowH = 0
-let snowDpr = 1
-let headerSnows: HeaderSnow[] = []
-const snowImgs: (HTMLImageElement | null)[] = [null, null, null]
-const snowImgPaths = [
-  '/images/balls/织梦棱镜球.png',
-  '/images/balls/可可果球.png',
-  '/images/balls/国王球.png'
-]
-let snowImgsLoaded = 0
-let headerEl: HTMLElement | null = null
-
-function initHeaderSnow() {
-  const canvas = canvasSnowRef.value
-  if (!canvas) return
-  snowCtx = canvas.getContext('2d')
-  headerEl = canvas.closest('.app-header') as HTMLElement
-  snowImgsLoaded = 0
-  snowImgs.fill(null)
-  snowImgPaths.forEach((path, i) => {
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => {
-      snowImgs[i] = img
-      snowImgsLoaded++
-      if (snowImgsLoaded >= snowImgPaths.length) startHeaderSnow()
-    }
-    img.onerror = () => {
-      console.warn(`雪花素材加载失败: ${path}`)
-      snowImgsLoaded++
-      if (snowImgsLoaded >= snowImgPaths.length) startHeaderSnow()
-    }
-    img.src = path
-  })
-  window.addEventListener('resize', resizeHeaderSnow)
-}
-
-function startHeaderSnow() {
-  resizeHeaderSnow()
-  createHeaderSnows()
-  animateHeaderSnow()
-}
-
-function resizeHeaderSnow() {
-  const canvas = canvasSnowRef.value
-  if (!canvas || !headerEl) return
-  snowDpr = window.devicePixelRatio || 1
-  snowW = headerEl.offsetWidth
-  snowH = headerEl.offsetHeight
-  canvas.width = snowW * snowDpr
-  canvas.height = snowH * snowDpr
-  canvas.style.width = snowW + 'px'
-  canvas.style.height = snowH + 'px'
-}
-
-function createHeaderSnows() {
-  headerSnows = []
-  const count = 28
-  for (let i = 0; i < count; i++) {
-    headerSnows.push({
-      x: Math.random() * (snowW || window.innerWidth),
-      y: Math.random() * (snowH || 360),
-      size: Math.random() * 18 + 12,
-      speed: Math.random() * 0.7 + 0.2,
-      wind: Math.random() * 0.5 - 0.25,
-      opacity: Math.random() * 0.45 + 0.5,
-      swing: Math.random() * 0.5 - 0.25,
-      swingT: Math.random() * Math.PI * 2,
-      rotation: Math.random() * 360,
-      rotSpeed: (Math.random() - 0.5) * 1.0,
-      imgIndex: Math.floor(Math.random() * 3)
-    })
-  }
-}
-
-function animateHeaderSnow() {
-  if (!snowCtx) return
-  const ctx = snowCtx
-  ctx.setTransform(snowDpr, 0, 0, snowDpr, 0, 0)
-  ctx.clearRect(0, 0, snowW, snowH)
-
-  for (const s of headerSnows) {
-    s.y += s.speed
-    s.swingT += 0.01
-    s.x += s.wind + Math.sin(s.swingT) * s.swing
-    s.rotation += s.rotSpeed
-
-    if (s.y > snowH + 30) { s.y = -30; s.x = Math.random() * snowW }
-    if (s.x > snowW + 30) s.x = -30
-    if (s.x < -30) s.x = snowW + 30
-
-    ctx.save()
-    ctx.globalAlpha = s.opacity
-    ctx.translate(s.x, s.y)
-    ctx.rotate((s.rotation * Math.PI) / 180)
-
-    const img = snowImgs[s.imgIndex]
-    if (img && img.complete && img.naturalWidth > 0) {
-      const srcSize = Math.min(img.naturalWidth, img.naturalHeight)
-      const sx = (img.naturalWidth - srcSize) / 2
-      const sy = (img.naturalHeight - srcSize) / 2
-      ctx.drawImage(img, sx, sy, srcSize, srcSize, -s.size / 2, -s.size / 2, s.size, s.size)
-    } else {
-      ctx.beginPath()
-      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, s.size * 0.6)
-      grad.addColorStop(0, 'rgba(147,197,253,0.95)')
-      grad.addColorStop(0.3, 'rgba(96,165,250,0.7)')
-      grad.addColorStop(0.6, 'rgba(59,130,246,0.3)')
-      grad.addColorStop(1, 'rgba(37,99,235,0)')
-      ctx.fillStyle = grad
-      ctx.beginPath()
-      ctx.arc(0, 0, s.size * 0.45, 0, Math.PI * 2)
-      ctx.fill()
-      const innerGrad = ctx.createRadialGradient(0, -s.size * 0.15, 0, 0, 0, s.size * 0.25)
-      innerGrad.addColorStop(0, 'rgba(255,255,255,0.9)')
-      innerGrad.addColorStop(1, 'rgba(191,219,254,0.5)')
-      ctx.fillStyle = innerGrad
-      ctx.beginPath()
-      ctx.arc(0, -s.size * 0.1, s.size * 0.2, 0, Math.PI * 2)
-      ctx.fill()
-    }
-
-    ctx.restore()
-  }
-
-  snowAnimId = requestAnimationFrame(animateHeaderSnow)
-}
-
-function destroyHeaderSnow() {
-  if (snowAnimId) { cancelAnimationFrame(snowAnimId); snowAnimId = 0 }
-  window.removeEventListener('resize', resizeHeaderSnow)
-  headerSnows = []; snowCtx = null; snowImgs[0] = null; snowImgs[1] = null; snowImgs[2] = null; headerEl = null
-}
-
+/* ======== 首页筛选配置 ======== */
 const filterOptions = reactive<FilterOptions>({
   group: null,
   search: '',
@@ -669,8 +525,17 @@ const filterOptions = reactive<FilterOptions>({
   statKey: 'total',
   attribute: null,
   season: null,
-  category: null
+  category: null,
+  stage: null
 })
+
+// 展示方式：大卡片 / 紧凑图鉴
+const VIEW_MODE_KEY = 'pets-view-mode'
+const viewMode = ref<'rich' | 'compact'>(localStorage.getItem(VIEW_MODE_KEY) === 'compact' ? 'compact' : 'rich')
+function setViewMode(mode: 'rich' | 'compact') {
+  viewMode.value = mode
+  localStorage.setItem(VIEW_MODE_KEY, mode)
+}
 
 const seasons = computed(() => {
   const set = new Set<string>()
@@ -692,11 +557,7 @@ const titleText = '笑笑&屁屁-洛克王国世界'
 
 const filteredPets = computed(() => {
   let result = [...pets.value]
-  
-  if (filterOptions.group) {
-    result = result.filter(pet => pet.group === filterOptions.group)
-  }
-  
+
   if (filterOptions.search) {
     const searchTerm = filterOptions.search.toLowerCase()
     result = result.filter(pet => 
@@ -716,6 +577,10 @@ const filteredPets = computed(() => {
 
   if (filterOptions.category) {
     result = result.filter(pet => (pet.category || '普通精灵') === filterOptions.category)
+  }
+
+  if (filterOptions.stage) {
+    result = result.filter(pet => (pet.stage || 'I阶段') === filterOptions.stage)
   }
   
   if (filterOptions.sortBy === 'stats') {
@@ -745,7 +610,7 @@ const visiblePets = computed(() => filteredPets.value.slice(0, visibleCount.valu
 const hasMorePets = computed(() => visibleCount.value < filteredPets.value.length)
 
 watch(
-  () => [filterOptions.group, filterOptions.search, filterOptions.attribute, filterOptions.season, filterOptions.category, filterOptions.sortBy, filterOptions.sortOrder, filterOptions.statKey],
+  () => [filterOptions.search, filterOptions.attribute, filterOptions.season, filterOptions.category, filterOptions.stage, filterOptions.sortBy, filterOptions.sortOrder, filterOptions.statKey],
   () => { visibleCount.value = PAGE_SIZE }
 )
 
@@ -758,7 +623,7 @@ async function loadPets() {
   error.value = ''
   try {
     const data = await getPets(
-      filterOptions.group || undefined,
+      undefined,
       filterOptions.search || undefined,
       filterOptions.sortBy,
       filterOptions.sortOrder,
@@ -771,15 +636,6 @@ async function loadPets() {
     console.error(err)
   } finally {
     loading.value = false
-  }
-}
-
-async function loadGroups() {
-  try {
-    const data = await getGroups()
-    groups.value = data
-  } catch (err) {
-    console.error('加载分组失败:', err)
   }
 }
 
@@ -802,9 +658,7 @@ watch(filterOptions, () => {
 
 onMounted(async () => {
   initBgCanvas()
-  initHeaderSnow()
   await initGroupColors()
-  loadGroups()
   loadPets()
   loadSiteConfig()
 })
@@ -819,7 +673,6 @@ onUnmounted(() => {
   if (prismReturning) prismReturning = false
   destroyTrailCanvas()
   destroyBg()
-  destroyHeaderSnow()
 })
 </script>
 
@@ -845,18 +698,21 @@ onUnmounted(() => {
       <div class="header-glow"></div>
     </header>
 
+    <!-- 公告：置顶细条，展开才占空间 -->
+    <div class="notice-strip">
+      <AnnouncementBar />
+    </div>
+
     <!-- 主要内容 -->
     <main class="main-content">
-      <!-- 公告栏 - 移到筛选栏上方 -->
-      <AnnouncementBar />
-
       <!-- 筛选栏 -->
       <div class="filter-wrapper">
         <FilterBar
-          :groups="groups"
           :seasons="seasons"
           :filter-options="filterOptions"
+          :view-mode="viewMode"
           @update:filter-options="(options) => Object.assign(filterOptions, options)"
+          @update:view-mode="setViewMode"
         />
       </div>
 
@@ -879,12 +735,20 @@ onUnmounted(() => {
       </div>
 
       <!-- 精灵卡片网格 -->
-      <transition-group name="pets-list" tag="div" v-else class="pets-grid">
+      <transition-group
+        name="pets-list"
+        tag="div"
+        v-else
+        :key="viewMode"
+        class="pets-grid"
+        :class="viewMode === 'compact' ? 'pets-grid--compact' : 'pets-grid--rich'"
+      >
         <PetCard
           v-for="(pet, index) in visiblePets"
           :key="pet.id"
           :pet="pet"
           :index="index"
+          :mode="viewMode"
           @click="handlePetClick(pet)"
           class="pet-card-item"
         />
@@ -963,17 +827,6 @@ body {
 }
 
 /* ======== 标题动效（整体单层动画，GPU 合成） ======== */
-
-/* Header 雪花画布 */
-.snow-canvas {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 0;
-}
 
 /* Header 样式 — 圆角 + 阴影组合边框，与 PetCard 风格统一 */
 .app-header {
@@ -1187,6 +1040,15 @@ body {
   z-index: 1;
 }
 
+/* 顶部公告细条 */
+.notice-strip {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 18px 24px 0;
+  position: relative;
+  z-index: 15;
+}
+
 /* Filter wrapper */
 .filter-wrapper {
   opacity: 1;
@@ -1360,22 +1222,23 @@ body {
 /* Transition group animations */
 .pets-list-enter-active,
 .pets-list-leave-active {
-  transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  /* 只过渡 opacity/transform，避免尺寸变化导致卡片异常放大 */
+  transition: opacity 0.35s ease, transform 0.35s ease;
 }
 
 .pets-list-enter-from {
   opacity: 0;
-  transform: translateY(40px) scale(0.85);
+  transform: translateY(30px) scale(0.94);
 }
 
 .pets-list-leave-to {
   opacity: 0;
-  transform: translateY(-30px) scale(0.85);
+  transform: translateY(-20px) scale(0.94);
   position: absolute;
 }
 
 .pets-list-move {
-  transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .app-footer {
@@ -1576,6 +1439,14 @@ body {
     padding: 24px 12px;
   }
 
+  .notice-strip {
+    padding: 12px 12px 0;
+  }
+
+  .filter-wrapper {
+    padding: 0;
+  }
+
   .pets-grid {
     grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
     gap: 14px;
@@ -1657,6 +1528,10 @@ body {
     padding: 16px 8px;
   }
 
+  .notice-strip {
+    padding: 10px 8px 0;
+  }
+
   .pets-grid {
     grid-template-columns: repeat(2, 1fr);
     gap: 10px;
@@ -1682,6 +1557,38 @@ body {
   .app-footer {
     padding: 18px 12px;
     margin-top: 28px;
+  }
+}
+
+/* ======== 网格密度 ======== */
+.pets-grid--rich {
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 18px;
+}
+
+.pets-grid--compact {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 9px;
+  margin-top: 18px;
+}
+
+@media (max-width: 768px) {
+  .pets-grid--rich {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 12px;
+  }
+
+  .pets-grid--compact {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+
+@media (max-width: 480px) {
+  .pets-grid--rich {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
 }
 </style>

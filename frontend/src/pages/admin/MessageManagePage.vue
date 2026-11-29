@@ -1,5 +1,5 @@
-<script setup lang="ts">
-import { ref, onMounted } from 'vue'
+﻿<script setup lang="ts">
+import { ref, computed, onMounted } from 'vue'
 import { getMessages, markMessageRead, markAllMessagesRead, deleteMessage, getUnreadCount, getMessageAvatars, uploadMessageAvatar, deleteMessageAvatar, getMessageReplies, createMessageReply, deleteMessageReply } from '@/api'
 import type { Message, MessageReply } from '@/types'
 import type { AvatarItem } from '@/api'
@@ -215,6 +215,44 @@ function formatTime(dateStr: string): string {
 
 const unreadMessages = ref(0)
 
+/* ======== 列表筛选 ======== */
+const activeFilter = ref<'all' | 'unread' | 'read' | 'replied'>('all')
+const keyword = ref('')
+
+const counts = computed(() => {
+    const total = messages.value.length
+    const unread = messages.value.filter(m => !m.is_read).length
+    const replied = messages.value.filter(m => m.has_reply).length
+    return { total, unread, read: total - unread, replied }
+})
+
+const filterCount = (key: 'all' | 'unread' | 'read' | 'replied') => {
+    if (key === 'all') return counts.value.total
+    if (key === 'unread') return counts.value.unread
+    if (key === 'read') return counts.value.read
+    return counts.value.replied
+}
+
+const filteredMessages = computed(() => {
+    const kw = keyword.value.trim().toLowerCase()
+    return messages.value.filter(msg => {
+        if (activeFilter.value === 'unread' && msg.is_read) return false
+        if (activeFilter.value === 'read' && !msg.is_read) return false
+        if (activeFilter.value === 'replied' && !msg.has_reply) return false
+        if (!kw) return true
+        const name = (msg.nickname || '').toLowerCase()
+        const content = (msg.content || '').toLowerCase()
+        return name.includes(kw) || content.includes(kw)
+    })
+})
+
+const FILTER_TABS = [
+    { key: 'all', label: '全部' },
+    { key: 'unread', label: '未读' },
+    { key: 'read', label: '已读' },
+    { key: 'replied', label: '已回复' }
+] as const
+
 const replyInput = ref('')
 const replyingTo = ref<number | null>(null)
 const repliesMap = ref<Record<number, MessageReply[]>>({})
@@ -326,14 +364,68 @@ onMounted(async () => {
         <div v-if="toastMsg" class="toast" :class="toastType">{{ toastMsg }}</div>
 
         <div class="page-header">
-            <h2 class="page-title">留言管理</h2>
+            <div class="page-title-wrap">
+                <h2 class="page-title">留言管理</h2>
+                <p class="page-desc">查看访客留言、回复与自定义头像</p>
+            </div>
             <div class="header-actions">
                 <button class="btn-read-all" @click="handleMarkAllReadClick">全部已读</button>
             </div>
         </div>
 
+        <!-- 概览 -->
+        <div class="stats-row">
+            <div class="stat-card">
+                <span class="stat-icon stat-icon--blue"><AppIcon name="chat" :size="16" /></span>
+                <div class="stat-body">
+                    <p class="stat-value">{{ counts.total }}</p>
+                    <p class="stat-label">全部留言</p>
+                </div>
+            </div>
+            <div class="stat-card">
+                <span class="stat-icon stat-icon--rose"><AppIcon name="bell" :size="16" /></span>
+                <div class="stat-body">
+                    <p class="stat-value">{{ counts.unread }}</p>
+                    <p class="stat-label">未读留言</p>
+                </div>
+            </div>
+            <div class="stat-card">
+                <span class="stat-icon stat-icon--green"><AppIcon name="check" :size="16" /></span>
+                <div class="stat-body">
+                    <p class="stat-value">{{ counts.replied }}</p>
+                    <p class="stat-label">已回复</p>
+                </div>
+            </div>
+            <div class="stat-card">
+                <span class="stat-icon stat-icon--amber"><AppIcon name="user" :size="16" /></span>
+                <div class="stat-body">
+                    <p class="stat-value">{{ customAvatars.length }}</p>
+                    <p class="stat-label">自定义头像</p>
+                </div>
+            </div>
+        </div>
+
         <div class="content-layout">
             <div class="main-content">
+                <div class="list-toolbar">
+                    <div class="filter-tabs">
+                        <button
+                            v-for="tab in FILTER_TABS"
+                            :key="tab.key"
+                            class="filter-tab"
+                            :class="{ active: activeFilter === tab.key }"
+                            @click="activeFilter = tab.key"
+                        >
+                            {{ tab.label }}
+                            <span class="tab-count">{{ filterCount(tab.key) }}</span>
+                        </button>
+                    </div>
+                    <div class="list-search">
+                        <AppIcon name="search" :size="14" />
+                        <input v-model="keyword" type="text" placeholder="搜索昵称或内容" />
+                    </div>
+                </div>
+
                 <div v-if="loading" class="state-container">
                     <div class="loading-spinner"></div>
                     <p class="state-text">正在加载留言...</p>
@@ -344,9 +436,15 @@ onMounted(async () => {
                     <p class="empty-text">暂无留言</p>
                 </div>
 
+                <div v-else-if="filteredMessages.length === 0" class="empty-state">
+                    <div class="empty-icon"><AppIcon name="search" :size="40" /></div>
+                    <p class="empty-text">没有符合条件的留言</p>
+                    <button class="empty-reset" @click="activeFilter = 'all'; keyword = ''">清除筛选</button>
+                </div>
+
                 <div v-else class="message-list">
                     <div
-                        v-for="(msg, index) in messages"
+                        v-for="(msg, index) in filteredMessages"
                         :key="msg.id ?? `msg-${index}`"
                         class="message-card"
                         :class="{ unread: !msg.is_read }"
@@ -358,22 +456,21 @@ onMounted(async () => {
                                 <span class="user-name">{{ msg.nickname || '匿名用户' }}</span>
                                 <span v-if="!msg.is_read" class="unread-dot"></span>
                             </div>
-                            <span class="message-time">{{ formatTime(msg.created_at) }}</span>
+                            <div class="message-meta">
+                                <span class="message-time">{{ formatTime(msg.created_at) }}</span>
+                                <div class="footer-actions">
+                                    <button v-if="msg.has_reply" class="btn-toggle-replies" @click.stop="toggleReplies(msg.id)">
+                                        {{ expandedReplies.has(msg.id) ? '收起' : '回复' }} {{ msg.reply_count }}
+                                    </button>
+                                    <button class="btn-reply-msg" @click.stop="openReplyInput(msg.id)" title="回复">
+                                        <AppIcon name="send" :size="13" />
+                                    </button>
+                                    <button class="btn-delete-msg" @click.stop="confirmDelete(msg)" title="删除留言"><AppIcon name="trash" :size="13" /></button>
+                                </div>
+                            </div>
                         </div>
                         <div class="message-body">
                             <p class="message-content">{{ msg.content || '' }}</p>
-                        </div>
-                        <div class="message-footer">
-                            <span class="status-tag" :class="msg.is_read ? 'read' : 'unread-status'">
-                                {{ msg.is_read ? '已读' : '未读' }}
-                            </span>
-                            <div class="footer-actions">
-                                <button v-if="msg.has_reply" class="btn-toggle-replies" @click.stop="toggleReplies(msg.id)">
-                                    {{ expandedReplies.has(msg.id) ? '收起回复' : '查看回复' }} ({{ msg.reply_count }})
-                                </button>
-                                <button class="btn-reply-msg" @click.stop="openReplyInput(msg.id)" title="回复">回复</button>
-                                <button class="btn-delete-msg" @click.stop="confirmDelete(msg)" title="删除留言"><AppIcon name="trash" :size="14" /></button>
-                            </div>
                         </div>
                         <div v-if="expandedReplies.has(msg.id)" class="replies-section">
                             <div v-if="loadingReplies.has(msg.id)" class="replies-loading">加载中...</div>
@@ -427,7 +524,10 @@ onMounted(async () => {
             </div>
 
             <div class="avatar-manage-panel">
-                <h3 class="avatar-manage-title">头像管理</h3>
+                <h3 class="avatar-manage-title">
+                    头像管理
+                    <span class="avatar-count">{{ allAvatars.length }}</span>
+                </h3>
 
                 <div class="avatar-upload-area">
                     <label class="upload-avatar-btn" :class="{ uploading: uploadUploading }">
@@ -936,30 +1036,6 @@ onMounted(async () => {
     line-height: 1.7;
     margin: 0;
     word-break: break-all;
-}
-
-.message-footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-}
-
-.status-tag {
-    display: inline-block;
-    padding: 3px 12px;
-    border-radius: 20px;
-    font-size: 12px;
-    font-weight: 700;
-}
-
-.status-tag.read {
-    background: rgba(148,163,184,0.12);
-    color: #64748b;
-}
-
-.status-tag.unread-status {
-    background: rgba(245,158,11,0.12);
-    color: #d97706;
 }
 
 .btn-delete-msg {
@@ -1477,11 +1553,6 @@ onMounted(async () => {
         font-size: 14px;
     }
 
-    .message-footer {
-        flex-wrap: wrap;
-        gap: 8px;
-    }
-
     .footer-actions {
         gap: 6px;
     }
@@ -1612,11 +1683,6 @@ onMounted(async () => {
         font-size: 13px;
     }
 
-    .status-tag {
-        font-size: 11px;
-        padding: 3px 10px;
-    }
-
     .btn-toggle-replies,
     .btn-reply-msg {
         padding: 5px 8px;
@@ -1651,6 +1717,658 @@ onMounted(async () => {
     .confirm-btn {
         padding: 9px 12px;
         font-size: 13px;
+    }
+}
+
+/* ======== 手机端补充适配 ======== */
+@media (max-width: 768px) {
+    .page-header .header-actions {
+        width: 100%;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .page-header .btn-read-all {
+        flex: 1 1 auto;
+        justify-content: center;
+    }
+
+    .content-layout {
+        flex-direction: column;
+    }
+
+    .avatar-manage-panel {
+        width: 100%;
+    }
+
+    .message-header {
+        align-items: flex-start;
+    }
+
+    .message-content {
+        overflow-wrap: anywhere;
+        word-break: break-word;
+    }
+
+    .reply-item {
+        margin-left: 0;
+        padding: 10px 12px;
+    }
+
+    .reply-input-actions {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .btn-cancel-reply,
+    .btn-submit-reply {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+}
+
+@media (max-width: 480px) {
+    .message-card {
+        padding: 12px;
+    }
+
+    .message-header {
+        gap: 5px;
+    }
+
+    .user-name {
+        max-width: 62vw;
+    }
+
+    .avatar-grid {
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+    }
+
+    .confirm-dialog {
+        width: 94vw;
+        padding: 18px 14px;
+    }
+}
+
+/* ═════════ 留言管理：视觉迭代 ═════════ */
+.message-manage-page {
+    max-width: 1240px;
+    margin: 0 auto;
+}
+
+.page-header {
+    align-items: flex-end;
+}
+
+.page-title-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.page-desc {
+    margin: 0;
+    font-size: 12.5px;
+    color: #94a3b8;
+}
+
+/* 概览卡 */
+.stats-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.stat-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: #ffffff;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    box-shadow: 0 10px 24px -22px rgba(15, 23, 42, 0.6);
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.stat-card:hover {
+    border-color: rgba(59, 130, 246, 0.35);
+    box-shadow: 0 12px 26px -20px rgba(37, 99, 235, 0.55);
+}
+
+.stat-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.stat-icon--blue {
+    background: rgba(37, 99, 235, 0.1);
+    color: #2563eb;
+}
+
+.stat-icon--rose {
+    background: rgba(244, 63, 94, 0.1);
+    color: #e11d48;
+}
+
+.stat-icon--green {
+    background: rgba(16, 185, 129, 0.1);
+    color: #059669;
+}
+
+.stat-icon--amber {
+    background: rgba(245, 158, 11, 0.12);
+    color: #d97706;
+}
+
+.stat-body {
+    min-width: 0;
+}
+
+.stat-value {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 800;
+    line-height: 1.15;
+    color: #1e293b;
+    letter-spacing: -0.2px;
+}
+
+.stat-label {
+    margin: 0;
+    font-size: 11.5px;
+    color: #94a3b8;
+}
+
+/* 工具条 */
+.list-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+
+.filter-tabs {
+    display: inline-flex;
+    gap: 3px;
+    padding: 3px;
+    border-radius: 11px;
+    background: #f1f5fb;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.filter-tab {
+    height: 28px;
+    padding: 0 11px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: #64748b;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.filter-tab:hover {
+    background: rgba(37, 99, 235, 0.07);
+    color: #2563eb;
+}
+
+.filter-tab.active {
+    background: #ffffff;
+    color: #1e293b;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14);
+}
+
+.tab-count {
+    min-width: 16px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.16);
+    color: #94a3b8;
+    font-size: 10.5px;
+    font-weight: 700;
+    text-align: center;
+}
+
+.filter-tab.active .tab-count {
+    background: rgba(37, 99, 235, 0.12);
+    color: #2563eb;
+}
+
+.list-search {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 10px;
+    margin-left: auto;
+    min-width: 210px;
+    border-radius: 10px;
+    background: #ffffff;
+    border: 1px solid rgba(148, 163, 184, 0.26);
+    color: #94a3b8;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.list-search:focus-within {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+}
+
+.list-search input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    outline: none;
+    font-size: 12.5px;
+    color: #334155;
+}
+
+/* 留言卡 */
+.message-card {
+    position: relative;
+    overflow: hidden;
+    background: #ffffff;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    box-shadow: 0 10px 24px -24px rgba(15, 23, 42, 0.7);
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.message-card:hover {
+    border-color: rgba(96, 165, 250, 0.5);
+    box-shadow: 0 12px 26px -20px rgba(37, 99, 235, 0.45);
+}
+
+.message-card.unread::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: linear-gradient(180deg, #38bdf8, #2563eb);
+}
+
+.user-avatar-img {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    flex-shrink: 0;
+}
+
+.empty-reset {
+    margin-top: 10px;
+    height: 30px;
+    padding: 0 14px;
+    border-radius: 9px;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    background: #ffffff;
+    color: #475569;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.empty-reset:hover {
+    border-color: #93c5fd;
+    color: #2563eb;
+}
+
+/* 头像面板 */
+.avatar-manage-panel {
+    position: sticky;
+    top: 16px;
+    align-self: flex-start;
+    box-shadow: 0 12px 28px -26px rgba(15, 23, 42, 0.7);
+}
+
+.avatar-manage-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.avatar-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 19px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: rgba(37, 99, 235, 0.1);
+    color: #2563eb;
+    font-size: 11px;
+    font-weight: 800;
+}
+
+@media (max-width: 860px) {
+    .stats-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 768px) {
+    .message-manage-page {
+        max-width: none;
+    }
+
+    .page-header {
+        align-items: flex-start;
+    }
+
+    .stats-row {
+        gap: 8px;
+        margin-bottom: 12px;
+    }
+
+    .stat-card {
+        padding: 10px 12px;
+        gap: 8px;
+        border-radius: 12px;
+    }
+
+    .stat-icon {
+        width: 30px;
+        height: 30px;
+        border-radius: 9px;
+    }
+
+    .stat-value {
+        font-size: 17px;
+    }
+
+    .list-toolbar {
+        gap: 8px;
+        margin-bottom: 10px;
+    }
+
+    .filter-tabs {
+        width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+    }
+
+    .filter-tabs::-webkit-scrollbar {
+        display: none;
+    }
+
+    .filter-tab {
+        flex: 0 0 auto;
+    }
+
+    .list-search {
+        width: 100%;
+        min-width: 0;
+        margin-left: 0;
+    }
+
+    .avatar-manage-panel {
+        position: static;
+        width: 100%;
+    }
+}
+
+/* ═════════ 留言卡紧凑化 ═════════ */
+.message-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.message-card {
+    padding: 11px 13px;
+    border-radius: 13px;
+}
+
+.message-card.unread {
+    background: #ffffff;
+    border-color: rgba(59, 130, 246, 0.38);
+    box-shadow: 0 8px 20px -20px rgba(37, 99, 235, 0.6);
+}
+
+.message-card:hover {
+    transform: none;
+}
+
+.message-header {
+    margin-bottom: 5px;
+}
+
+.user-avatar-img {
+    width: 30px;
+    height: 30px;
+    border-width: 1px;
+}
+
+.user-name {
+    font-size: 13.5px;
+}
+
+.message-time {
+    font-size: 11.5px;
+}
+
+.unread-dot {
+    width: 6px;
+    height: 6px;
+    animation: none;
+    box-shadow: none;
+}
+
+.message-body {
+    margin-bottom: 6px;
+    padding-left: 38px;
+}
+
+.message-content {
+    font-size: 13.5px;
+    line-height: 1.6;
+    word-break: break-word;
+}
+
+.footer-actions {
+    margin-left: auto;
+    gap: 6px;
+}
+
+.btn-toggle-replies,
+.btn-reply-msg {
+    height: 26px;
+    padding: 0 10px;
+    font-size: 12px;
+    border-radius: 8px;
+}
+
+.btn-delete-msg {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+}
+
+.replies-section {
+    margin-top: 8px;
+}
+
+.reply-item {
+    padding: 8px 10px;
+    border-radius: 10px;
+}
+
+.reply-content {
+    font-size: 12.5px;
+    line-height: 1.55;
+}
+
+.reply-input-area {
+    margin-top: 8px;
+    padding: 10px;
+    border-radius: 12px;
+}
+
+@media (max-width: 768px) {
+    .message-card {
+        padding: 10px 11px;
+        border-radius: 12px;
+    }
+
+    .message-body {
+        padding-left: 34px;
+    }
+
+    .message-content {
+        font-size: 13px;
+    }
+
+    .message-header {
+        margin-bottom: 4px;
+    }
+
+    .user-avatar-img {
+        width: 26px;
+        height: 26px;
+    }
+
+    .message-list {
+        gap: 8px;
+    }
+}
+
+/* 操作按钮并入标题行，卡片进一步压缩 */
+.message-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.message-body {
+    padding-left: 38px;
+    margin-bottom: 0;
+}
+
+.footer-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 0;
+}
+
+.btn-toggle-replies,
+.btn-reply-msg,
+.btn-delete-msg {
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 7px;
+    font-size: 11px;
+    font-weight: 700;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    background: #ffffff;
+    color: #64748b;
+    cursor: pointer;
+    transition: all 0.16s ease;
+}
+
+.btn-toggle-replies {
+    width: auto;
+    padding: 0 7px;
+    gap: 2px;
+    color: #2563eb;
+    border-color: rgba(59, 130, 246, 0.3);
+    background: rgba(37, 99, 235, 0.06);
+}
+
+.btn-toggle-replies:hover,
+.btn-reply-msg:hover {
+    color: #1d4ed8;
+    border-color: #93c5fd;
+    background: rgba(37, 99, 235, 0.12);
+}
+
+.btn-delete-msg:hover {
+    color: #ef4444;
+    border-color: rgba(239, 68, 68, 0.4);
+    background: rgba(239, 68, 68, 0.08);
+}
+
+.message-card {
+    padding: 8px 12px;
+}
+
+.user-avatar-img {
+    width: 24px;
+    height: 24px;
+}
+
+.user-name {
+    font-size: 13px;
+}
+
+.message-body {
+    padding-left: 32px;
+}
+
+.message-content {
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.btn-toggle-replies,
+.btn-reply-msg,
+.btn-delete-msg {
+    width: 22px;
+    height: 22px;
+    min-width: 22px;
+}
+
+.message-list {
+    gap: 7px;
+}
+
+@media (max-width: 768px) {
+    .message-meta {
+        gap: 6px;
+    }
+
+    .message-time {
+        display: none;
+    }
+
+    .message-body {
+        padding-left: 34px;
+    }
+
+    .btn-toggle-replies,
+    .btn-reply-msg,
+    .btn-delete-msg {
+        width: 26px;
+        height: 26px;
+        min-width: 26px;
     }
 }
 </style>

@@ -373,12 +373,12 @@ onMounted(() => {
 }
 
 .accounts-table-wrapper {
-    background: linear-gradient(145deg, rgba(255, 255, 255, 0.75) 0%, rgba(248, 250, 252, 0.7) 100%);
-    border-radius: 20px;
-    box-shadow: 0 6px 24px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.7);
-    border: 2px solid rgba(99, 102, 241, 0.12);
+    background: rgba(255, 255, 255, 0.76);
+    border-radius: 16px;
+    box-shadow: 0 12px 28px -20px rgba(15, 23, 42, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.2);
     overflow: hidden;
-    backdrop-filter: blur(8px);
+    backdrop-filter: blur(10px);
 }
 
 .accounts-table {
@@ -387,16 +387,17 @@ onMounted(() => {
 }
 
 .accounts-table thead {
-    background: linear-gradient(135deg, #38bdf8 0%, #0ea5e9 50%, #0284c7 100%);
+    background: linear-gradient(180deg, rgba(241, 245, 249, 0.95), rgba(233, 240, 249, 0.9));
 }
 
 .accounts-table th {
-    padding: 14px 16px;
-    font-size: 13px;
+    padding: 12px 16px;
+    font-size: 12.5px;
     font-weight: 700;
-    color: #ffffff;
+    color: #64748b;
     text-align: left;
     letter-spacing: 0.5px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.24);
 }
 
 .accounts-table tbody tr {
@@ -447,11 +448,6 @@ onMounted(() => {
     background: rgba(148, 163, 184, 0.12);
     color: #64748b;
     border: 1px solid rgba(148, 163, 184, 0.3);
-}
-
-.action-buttons {
-    display: flex;
-    gap: 6px;
 }
 
 .btn-action {

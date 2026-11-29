@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { getAnnouncement, updateAnnouncement, getSiteConfig, updateSiteConfig } from '@/api'
 import type { Announcement } from '@/types'
@@ -909,6 +909,29 @@ onMounted(() => {
         padding: 10px 16px;
         font-size: 13px;
         gap: 8px;
+    }
+}
+
+/* ======== 手机端补充适配 ======== */
+@media (max-width: 768px) {
+    .info-body {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .info-table {
+        min-width: 460px;
+    }
+
+    .info-label {
+        width: 80px;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+
+    .info-input,
+    .info-value {
+        font-size: 12.5px;
     }
 }
 </style>

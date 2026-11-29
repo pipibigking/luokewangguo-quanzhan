@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed } from 'vue'
 
 interface Props {
@@ -60,7 +60,8 @@ const ICONS: Record<string, string> = {
     grip: '<circle cx="9" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.3" fill="currentColor" stroke="none"/>',
     link: '<path d="M10 13.5a4.5 4.5 0 0 0 6.4 0l2.1-2.1a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10.5a4.5 4.5 0 0 0-6.4 0l-2.1 2.1a4.5 4.5 0 0 0 6.4 6.4l1-1"/>',
     calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/>',
-    ruler: '<path d="M3 15.5 15.5 3 21 8.5 8.5 21Z"/><path d="m6.6 12 1.9 1.9M9.6 9l1.9 1.9M12.6 6l1.9 1.9"/>'
+    ruler: '<path d="M3 15.5 15.5 3 21 8.5 8.5 21Z"/><path d="m6.6 12 1.9 1.9M9.6 9l1.9 1.9M12.6 6l1.9 1.9"/>',
+    bell: '<path d="M18 15.5V11a6 6 0 1 0-12 0v4.5L4.5 18h15Z"/><path d="M9.5 18a2.5 2.5 0 0 0 5 0"/>'
 }
 
 const iconPath = computed(() => ICONS[props.name] || ICONS.grid)

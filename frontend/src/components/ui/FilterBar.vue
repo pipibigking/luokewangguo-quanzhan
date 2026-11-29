@@ -2,28 +2,44 @@
 import type { FilterOptions } from '@/types'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getAttributeIconPath } from '@/utils/constants/attributeIcons'
+import AppIcon from '@/components/ui/AppIcon.vue'
+
+const STAT_ICON_RES = '/images/game_props'
+const STAT_ASSET_RES = '/images/stat'
 
 const ATTRIBUTES = ['普通', '草', '火', '水', '光', '地', '冰', '龙', '电', '毒', '虫', '武', '翼', '萌', '幽', '恶', '机械', '幻']
 const CATEGORIES = ['普通精灵', '传说精灵', '战令精灵', '奇遇精灵', '活动精灵']
+const STAGES = ['I阶段', 'II阶段', 'III阶段', '首领化']
 const STAT_OPTIONS = [
-  { value: 'total', label: '总和' },
-  { value: 'hp', label: '生命' },
-  { value: 'atk', label: '物攻' },
-  { value: 'matk', label: '魔攻' },
-  { value: 'def', label: '物防' },
-  { value: 'mdef', label: '魔防' },
-  { value: 'spd', label: '速度' }
+  { value: 'total', label: '总和', icon: 'total' },
+  { value: 'hp', label: '生命', icon: 'hp' },
+  { value: 'atk', label: '物攻', icon: 'atk' },
+  { value: 'matk', label: '魔攻', icon: 'matk' },
+  { value: 'def', label: '物防', icon: 'def' },
+  { value: 'mdef', label: '魔防', icon: 'mdef' },
+  { value: 'spd', label: '速度', icon: 'spd' }
 ]
 
+const statIconSrc = (key: string) => `${STAT_ASSET_RES}/${key}.png`
+
+const STAGE_CLS: Record<string, string> = {
+  'I阶段': 'stage-1',
+  'II阶段': 'stage-2',
+  'III阶段': 'stage-3',
+  '首领化': 'stage-leader'
+}
+const stageClass = (stage: string) => STAGE_CLS[stage] || ''
+
 interface Props {
-  groups: string[]
   seasons: string[]
   filterOptions: FilterOptions
+  viewMode?: 'rich' | 'compact'
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), { viewMode: 'rich' })
 const emit = defineEmits<{
   'update:filterOptions': [options: FilterOptions]
+  'update:viewMode': [mode: 'rich' | 'compact']
 }>()
 
 const isUpdating = ref(false)
@@ -34,19 +50,17 @@ const statSelectRef = ref<HTMLElement | null>(null)
 const currentStatLabel = computed(
   () => STAT_OPTIONS.find(o => o.value === (props.filterOptions.statKey || 'total'))?.label || '总和'
 )
+const currentStatIcon = computed(
+  () => STAT_OPTIONS.find(o => o.value === (props.filterOptions.statKey || 'total'))?.icon || 'total'
+)
 
 const hasActiveFilter = computed(
-  () => Boolean(props.filterOptions.group || props.filterOptions.season || props.filterOptions.category || props.filterOptions.attribute || props.filterOptions.search)
+  () => Boolean(props.filterOptions.season || props.filterOptions.category || props.filterOptions.stage || props.filterOptions.attribute || props.filterOptions.search)
 )
 
 const lock = () => {
   isUpdating.value = true
   setTimeout(() => { isUpdating.value = false }, 200)
-}
-
-const handleGroupChange = (group: string | null) => {
-  lock()
-  emit('update:filterOptions', { ...props.filterOptions, group })
 }
 
 const handleAttributeChange = (attribute: string | null) => {
@@ -62,6 +76,11 @@ const handleSeasonChange = (season: string | null) => {
 const handleCategoryChange = (category: string | null) => {
   lock()
   emit('update:filterOptions', { ...props.filterOptions, category })
+}
+
+const handleStageChange = (stage: string | null) => {
+  lock()
+  emit('update:filterOptions', { ...props.filterOptions, stage })
 }
 
 const handleSearchChange = (e: Event) => {
@@ -105,9 +124,9 @@ const resetAll = () => {
   lock()
   emit('update:filterOptions', {
     ...props.filterOptions,
-    group: null,
     season: null,
     category: null,
+    stage: null,
     attribute: null,
     search: ''
   })
@@ -128,25 +147,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="filter-bar" :class="{ 'is-updating': isUpdating }">
-    <!-- 分组 -->
-    <div class="filter-row">
-      <span class="filter-label">分组</span>
-      <div class="chip-group">
-        <button class="chip" :class="{ active: !filterOptions.group }" @click="handleGroupChange(null)">
-          全部
-        </button>
-        <button
-          v-for="group in groups"
-          :key="group"
-          class="chip"
-          :class="{ active: filterOptions.group === group }"
-          @click="handleGroupChange(group)"
-        >
-          {{ group }}
-        </button>
-      </div>
-    </div>
-
     <!-- 赛季 -->
     <div class="filter-row">
       <span class="filter-label">赛季</span>
@@ -181,6 +181,25 @@ onBeforeUnmount(() => {
           @click="handleCategoryChange(cat)"
         >
           {{ cat }}
+        </button>
+      </div>
+    </div>
+
+    <!-- 阶段 -->
+    <div class="filter-row">
+      <span class="filter-label">阶段</span>
+      <div class="chip-group">
+        <button class="chip" :class="{ active: !filterOptions.stage }" @click="handleStageChange(null)">
+          全部
+        </button>
+        <button
+          v-for="stage in STAGES"
+          :key="stage"
+          class="chip chip--stage"
+          :class="[filterOptions.stage === stage ? 'active' : '', stageClass(stage)]"
+          @click="handleStageChange(stage)"
+        >
+          {{ stage }}
         </button>
       </div>
     </div>
@@ -235,6 +254,7 @@ onBeforeUnmount(() => {
               :class="{ active: filterOptions.sortBy === 'stats' }"
               @click="setSort('stats')"
             >
+              <img :src="statIconSrc('total')" alt="" class="chip-icon chip-icon--race" />
               种族值
               <span class="arrow">↓</span>
             </button>
@@ -246,6 +266,9 @@ onBeforeUnmount(() => {
                 :class="{ open: statOpen, active: filterOptions.sortBy === 'stats' }"
                 @click="statOpen = !statOpen"
               >
+                <span class="stat-badge" :class="`stat-badge--${currentStatIcon}`">
+                  <img :src="statIconSrc(currentStatIcon)" alt="" class="stat-trigger-icon-img" />
+                </span>
                 <span class="stat-trigger-label">{{ currentStatLabel }}</span>
                 <svg class="chevron" :class="{ open: statOpen }" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
                   <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round" />
@@ -263,7 +286,10 @@ onBeforeUnmount(() => {
                     :class="{ selected: (filterOptions.statKey || 'total') === opt.value }"
                     @click="selectStatKey(opt.value)"
                   >
-                    {{ opt.label }}
+                    <span class="stat-badge" :class="`stat-badge--${opt.value}`">
+                      <img :src="statIconSrc(opt.icon)" alt="" class="stat-option-icon-img" />
+                    </span>
+                    <span class="stat-option-label">{{ opt.label }}</span>
                     <svg
                       v-if="(filterOptions.statKey || 'total') === opt.value"
                       class="check"
@@ -281,10 +307,31 @@ onBeforeUnmount(() => {
           </div>
 
           <button class="chip" :class="{ active: filterOptions.sortBy === 'star' }" @click="setSort('star')">
+            <img :src="`${STAT_ICON_RES}/星光值.png`" alt="星光值" class="chip-icon" />
             星光值 <span class="arrow">↓</span>
           </button>
           <button class="chip" :class="{ active: filterOptions.sortBy === 'review' }" @click="setSort('review')">
+            <img :src="`${STAT_ICON_RES}/洛克贝.png`" alt="洛克贝" class="chip-icon" />
             洛克贝 <span class="arrow">↓</span>
+          </button>
+        </div>
+
+        <div class="view-switch" role="group" aria-label="展示方式">
+          <button
+            class="view-btn"
+            :class="{ active: viewMode === 'rich' }"
+            title="大卡片视图"
+            @click="emit('update:viewMode', 'rich')"
+          >
+            <AppIcon name="grid" :size="13" /> 卡片
+          </button>
+          <button
+            class="view-btn"
+            :class="{ active: viewMode === 'compact' }"
+            title="紧凑图鉴视图"
+            @click="emit('update:viewMode', 'compact')"
+          >
+            <AppIcon name="clipboard" :size="13" /> 图鉴
           </button>
         </div>
 
@@ -383,9 +430,42 @@ onBeforeUnmount(() => {
   padding: 0 12px;
 }
 
+/* 阶段筛选：小圆点 + 分类配色 */
+.chip--stage::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.75;
+}
+
+.chip--stage:not(.active).stage-1 {
+  color: #64748b;
+}
+
+.chip--stage:not(.active).stage-2 {
+  color: #0284c7;
+}
+
+.chip--stage:not(.active).stage-3 {
+  color: #7c3aed;
+}
+
+.chip--stage:not(.active).stage-leader {
+  color: #d97706;
+}
+
 .arrow {
   font-size: 11px;
   opacity: 0.85;
+}
+
+.chip-icon {
+  width: 15px;
+  height: 15px;
+  object-fit: contain;
+  flex-shrink: 0;
 }
 
 /* 属性 */
@@ -568,6 +648,114 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+.stat-option-icon-img {
+  width: 13px;
+  height: 13px;
+  object-fit: contain;
+  display: block;
+}
+
+/* wiki 素材是白色图标，用彩色底衬托 */
+.stat-badge {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+}
+
+.stat-trigger-icon-img {
+  width: 11px;
+  height: 11px;
+  object-fit: contain;
+  display: block;
+}
+
+.stat-badge--total {
+  background: rgba(251, 191, 36, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.4);
+}
+
+.stat-badge--total .stat-option-icon-img,
+.stat-badge--total .stat-trigger-icon-img {
+  width: 15px;
+  height: 15px;
+}
+
+.stat-badge--hp {
+  background: linear-gradient(135deg, #f87171, #ef4444);
+}
+
+.stat-badge--atk {
+  background: linear-gradient(135deg, #fbbf24, #f97316);
+}
+
+.stat-badge--matk {
+  background: linear-gradient(135deg, #a78bfa, #8b5cf6);
+}
+
+.stat-badge--def {
+  background: linear-gradient(135deg, #60a5fa, #2563eb);
+}
+
+.stat-badge--mdef {
+  background: linear-gradient(135deg, #22d3ee, #0891b2);
+}
+
+.stat-badge--spd {
+  background: linear-gradient(135deg, #34d399, #10b981);
+}
+
+.chip-icon--race {
+  width: 16px;
+  height: 16px;
+}
+
+/* 展示方式切换 */
+.view-switch {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  margin-left: auto;
+  border-radius: 10px;
+  background: #f1f5fa;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.view-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 11px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.view-btn:hover {
+  background: rgba(37, 99, 235, 0.08);
+  color: #2563eb;
+}
+
+.view-btn.active {
+  background: linear-gradient(135deg, #4f9dff 0%, #2563eb 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 12px -5px rgba(37, 99, 235, 0.7);
+}
+
+.stat-option-label {
+  flex: 1;
+}
+
 .chevron {
   width: 13px;
   height: 13px;
@@ -585,7 +773,7 @@ onBeforeUnmount(() => {
   top: calc(100% + 6px);
   right: 0;
   z-index: 30;
-  min-width: 132px;
+  min-width: 148px;
   padding: 5px;
   border-radius: 12px;
   background: #ffffff;
@@ -732,6 +920,17 @@ onBeforeUnmount(() => {
     min-width: 78px;
     font-size: 12px;
   }
+
+  .view-switch {
+    margin-left: 0;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .view-btn {
+    flex: 1 1 0;
+    justify-content: center;
+  }
 }
 
 @media (max-width: 480px) {
@@ -748,14 +947,14 @@ onBeforeUnmount(() => {
   }
 
   .attr-button {
-    width: 27px;
-    height: 27px;
+    width: 30px;
+    height: 30px;
     padding: 2px;
   }
 
   .attr-icon {
-    width: 19px;
-    height: 19px;
+    width: 21px;
+    height: 21px;
   }
 
   .reset-button {

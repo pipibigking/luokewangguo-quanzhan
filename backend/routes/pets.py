@@ -66,7 +66,6 @@ def create_pet(body: PetCreate, request: Request):
         price=body.price,
         attributes=json.dumps(body.attributes, ensure_ascii=False),
         description=body.description,
-        abilities=json.dumps(body.abilities, ensure_ascii=False) if body.abilities else "[]",
         stage=body.stage,
         season=body.season,
         dex_number=body.dex_number,
@@ -130,7 +129,7 @@ def update_pet(pet_id: int, body: PetUpdate, request: Request):
     if "attributes" in update_data:
         update_data["attributes"] = json.dumps(update_data["attributes"], ensure_ascii=False)
     if "abilities" in update_data:
-        update_data["abilities"] = json.dumps(update_data["abilities"], ensure_ascii=False)
+        update_data.pop("abilities")
     if "stats" in update_data:
         update_data["stats"] = json.dumps(update_data["stats"] or {}, ensure_ascii=False)
     if "stage" in update_data and not update_data["stage"]:

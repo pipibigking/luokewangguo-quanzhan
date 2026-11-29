@@ -1,12 +1,13 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { ref, reactive, onMounted, onUnmounted, watch, computed, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getPets, getGroups, createPet, updatePet, deletePet, togglePetActive, batchActivatePets, batchDeactivatePets, renameGroup, deleteGroup, batchUpdateSortOrder, uploadImage } from '@/api'
+import { getPets, getGroups, createPet, updatePet, deletePet, togglePetActive, batchActivatePets, batchDeactivatePets, batchUpdateSortOrder, uploadImage } from '@/api'
 import Sortable from 'sortablejs'
 import type { Pet } from '@/types'
 import { getGroupColor as getGroupColorUtil, saveGroupColor, initGroupColors } from '@/utils/constants/groupColors'
 import { getAttributeIconPath } from '@/utils/constants/attributeIcons'
 import AppIcon from '@/components/ui/AppIcon.vue'
+import AppSelect from '@/components/ui/AppSelect.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -46,7 +47,6 @@ interface PetFormData {
     price: number
     attributes: string[]
     description: string
-    abilities: string[]
     stage: string
     season: string
     dex_number: string
@@ -80,7 +80,6 @@ const emptyForm = (): PetFormData => ({
     price: 0,
     attributes: [],
     description: '',
-    abilities: [],
     stage: 'I阶段',
     season: '',
     dex_number: '',
@@ -120,9 +119,25 @@ const statTotal = computed(() =>
 )
 
 const groupOptions = computed(() => groups.value.map(g => ({ value: g, label: g, color: getGroupColorUtil(g) })))
-const groupFilterOptions = computed(() => [{ value: '', label: '全部分组' }, ...groupOptions.value])
-const categoryOptions = computed(() => CATEGORIES.map(c => ({ value: c, label: c })))
 const stageSelectOptions = computed(() => stageOptions.map(s => ({ value: s, label: s })))
+const seasonFilterOptions = computed(() => {
+    const set = new Set<string>()
+    pets.value.forEach(p => {
+        const season = (p.season || '').trim()
+        if (season && season.toLowerCase() !== 'none') set.add(season)
+    })
+    const list = Array.from(set).sort((a, b) => {
+        const na = Number(a.replace(/\D/g, ''))
+        const nb = Number(b.replace(/\D/g, ''))
+        if (!Number.isNaN(na) && !Number.isNaN(nb) && na !== nb) return na - nb
+        return a.localeCompare(b, 'zh-CN')
+    })
+    return [{ value: '', label: '全部赛季' }, ...list.map(s => ({ value: s, label: s }))]
+})
+const categoryFilterOptions = computed(() => [
+    { value: '', label: '全部类型' },
+    ...CATEGORIES.map(c => ({ value: c, label: c }))
+])
 const formGroupOptions = computed(() => [
     ...groupOptions.value,
     { value: '__custom__', label: '＋ 自定义分组' }
@@ -145,8 +160,9 @@ const groups = ref<string[]>([])
 const loading = ref(true)
 const error = ref('')
 const searchKeyword = ref('')
-const filterGroup = ref<string | null>(null)
 const filterAttribute = ref<string | null>(null)
+const filterSeason = ref<string | null>(null)
+const filterCategory = ref<string | null>(null)
 
 const showFormModal = ref(false)
 const showDeleteConfirm = ref(false)
@@ -159,8 +175,6 @@ const deleteSubmitting = ref(false)
 const batchActiveSubmitting = ref(false)
 
 // 内联编辑价格相关
-const editingPricePetId = ref<number | null>(null)
-const editingPriceValue = ref('')
 
 // 图片上传相关
 const uploading = ref(false)
@@ -248,8 +262,6 @@ async function saveSortOrder(newPets: Pet[]) {
 }
 
 // 分组改名相关
-const editingGroupName = ref<string | null>(null)
-const editingGroupNewName = ref('')
 
 // 草稿箱筛选
 const showDraftOnly = ref(false)
@@ -308,8 +320,11 @@ const filteredPets = computed(() => {
         const s = debouncedSearch.value.toLowerCase()
         result = result.filter(p => p.name.toLowerCase().includes(s))
     }
-    if (filterGroup.value) {
-        result = result.filter(p => p.group === filterGroup.value)
+    if (filterSeason.value) {
+        result = result.filter(p => (p.season || '') === filterSeason.value)
+    }
+    if (filterCategory.value) {
+        result = result.filter(p => (p.category || '普通精灵') === filterCategory.value)
     }
     if (filterAttribute.value) {
         result = result.filter(p => p.attributes.includes(filterAttribute.value!))
@@ -321,9 +336,9 @@ const filteredPets = computed(() => {
     }
     result.sort((a, b) => {
         let va: number, vb: number
-        if (sortBy.value === 'price') {
-            va = a.price
-            vb = b.price
+        if (sortBy.value === 'stats') {
+            va = Number(a.stats?.total || 0)
+            vb = Number(b.stats?.total || 0)
         } else if (sortBy.value === 'sort_order') {
             va = a.sort_order
             vb = b.sort_order
@@ -402,7 +417,6 @@ function openEditModal(pet: Pet) {
     formData.price = pet.price
     formData.attributes = [...pet.attributes]
     formData.description = pet.description
-    formData.abilities = pet.abilities ? [...pet.abilities] : []
     formData.stage = pet.stage || 'I阶段'
     formData.season = pet.season || ''
     formData.dex_number = pet.dex_number || ''
@@ -424,7 +438,6 @@ function completeDraft(pet: Pet) {
     formData.price = pet.price || 0
     formData.attributes = pet.attributes ? [...pet.attributes] : []
     formData.description = pet.description || ''
-    formData.abilities = pet.abilities ? [...pet.abilities] : []
     formData.stage = pet.stage || 'I阶段'
     formData.season = pet.season || ''
     formData.dex_number = pet.dex_number || ''
@@ -736,7 +749,6 @@ async function submitBatchImport() {
                 price: Number(item.price) || 0,
                 attributes: [...item.attributes],
                 description: '',
-                abilities: [],
                 stage: item.stage,
                 is_active: item.is_active,
                 sort_order: 0
@@ -815,7 +827,6 @@ async function handleFormSubmit() {
             price: formData.price,
             attributes: formData.attributes,
             description: formData.description.trim(),
-            abilities: formData.abilities.filter(a => a.trim()),
             stage: formData.stage,
             season: formData.season.trim(),
             dex_number: formData.dex_number.trim(),
@@ -871,8 +882,6 @@ async function handleSaveDraft() {
             if (formData.price !== undefined) payload.price = formData.price
             if (formData.attributes.length) payload.attributes = formData.attributes
             if (formData.description.trim()) payload.description = formData.description.trim()
-            const abilities = formData.abilities.filter(a => a.trim())
-            if (abilities.length) payload.abilities = abilities
             if (formData.stage) payload.stage = formData.stage
             if (formData.season.trim()) payload.season = formData.season.trim()
             if (formData.dex_number.trim()) payload.dex_number = formData.dex_number.trim()
@@ -899,7 +908,6 @@ async function handleSaveDraft() {
                 price: formData.price || 0,
                 attributes: formData.attributes,
                 description: formData.description.trim() || '',
-                abilities: formData.abilities.filter(a => a.trim()),
                 stage: formData.stage,
                 season: formData.season.trim(),
                 dex_number: formData.dex_number.trim(),
@@ -937,68 +945,6 @@ async function handleSaveDraft() {
 function confirmDelete(pet: Pet) {
     deletingPet.value = pet
     showDeleteConfirm.value = true
-}
-
-// 内联编辑价格 - 开始编辑
-function startEditPrice(pet: Pet) {
-    editingPricePetId.value = pet.id
-    editingPriceValue.value = String(pet.price)
-}
-
-// 内联编辑价格 - 保存
-async function saveEditPrice(pet: Pet) {
-    const value = editingPriceValue.value
-    
-    // 如果值为空或没有修改，直接退出
-    if (value === '' || value === null || value === undefined) {
-        editingPricePetId.value = null
-        editingPriceValue.value = ''
-        return
-    }
-    
-    // 解析价格
-    let newPrice: number
-    if (typeof value === 'number') {
-        newPrice = value
-    } else {
-        // 先尝试直接转换，再parseInt
-        const numValue = Number(value)
-        newPrice = isNaN(numValue) ? parseInt(value, 10) : numValue
-    }
-    
-    // 验证价格有效性
-    if (isNaN(newPrice) || newPrice < 0 || !isFinite(newPrice)) {
-        editingPricePetId.value = null
-        editingPriceValue.value = ''
-        return
-    }
-    
-    try {
-        await updatePet(pet.id, { price: newPrice })
-        pet.price = newPrice
-        showToast('价格更新成功', 'success')
-    } catch (err) {
-        showToast('价格更新失败', 'error')
-        console.error('更新价格失败:', err)
-    } finally {
-        editingPricePetId.value = null
-        editingPriceValue.value = ''
-    }
-}
-
-// 内联编辑价格 - 取消编辑
-function cancelEditPrice() {
-    editingPricePetId.value = null
-    editingPriceValue.value = ''
-}
-
-// 内联编辑价格 - 按回车键保存
-function handlePriceKeydown(pet: Pet, event: KeyboardEvent) {
-    if (event.key === 'Enter') {
-        saveEditPrice(pet)
-    } else if (event.key === 'Escape') {
-        cancelEditPrice()
-    }
 }
 
 function closeDeleteConfirm() {
@@ -1080,105 +1026,6 @@ function toggleAttribute(attr: string) {
         formData.attributes.splice(idx, 1)
     } else {
         formData.attributes.push(attr)
-    }
-}
-
-function addAbility() {
-    formData.abilities.push('')
-}
-
-function removeAbility(index: number) {
-    formData.abilities.splice(index, 1)
-}
-
-function updateAbility(index: number, value: string) {
-    formData.abilities[index] = value
-}
-
-function handleGroupSelect(e: Event) {
-    const target = e.target as HTMLSelectElement
-    const value = target.value
-    if (value === '__custom__') {
-        formData.is_custom_group = true
-        formData.group = ''
-    } else {
-        formData.is_custom_group = false
-        formData.group = value
-        formData.custom_group = ''
-    }
-}
-
-async function updateGroupColor(group: string, color: string) {
-    try {
-        await saveGroupColor(group, color)
-        showToast(`分组 "${group}" 颜色已更新`, 'success')
-    } catch (error) {
-        showToast('颜色更新失败', 'error')
-    }
-}
-
-function startRenameGroup(group: string) {
-    editingGroupName.value = group
-    editingGroupNewName.value = group
-}
-
-function cancelRenameGroup() {
-    editingGroupName.value = null
-    editingGroupNewName.value = ''
-}
-
-async function submitRenameGroup(oldName: string) {
-    const newName = editingGroupNewName.value.trim()
-    if (!newName || newName === oldName) {
-        editingGroupName.value = null
-        return
-    }
-    try {
-        await renameGroup(oldName, newName)
-        showToast(`分组已重命名为 "${newName}"`, 'success')
-        editingGroupName.value = null
-        await loadPets()
-        await loadGroups()
-    } catch (err: any) {
-        const msg = err?.response?.data?.detail || '重命名失败'
-        showToast(msg, 'error')
-    }
-}
-
-function handleRenameKeydown(oldName: string, event: KeyboardEvent) {
-    if (event.key === 'Enter') {
-        submitRenameGroup(oldName)
-    } else if (event.key === 'Escape') {
-        cancelRenameGroup()
-    }
-}
-
-// ======== 删除分组 ========
-const deletingGroupName = ref<string | null>(null)
-const groupDeleteSubmitting = ref(false)
-
-function confirmDeleteGroup(group: string) {
-    deletingGroupName.value = group
-}
-
-function cancelDeleteGroup() {
-    deletingGroupName.value = null
-}
-
-async function handleDeleteGroup() {
-    const group = deletingGroupName.value
-    if (!group || groupDeleteSubmitting.value) return
-    groupDeleteSubmitting.value = true
-    try {
-        const result = await deleteGroup(group, '草稿')
-        showToast(result?.message || `分组 "${group}" 已删除`, 'success')
-        deletingGroupName.value = null
-        await loadPets()
-        await loadGroups()
-    } catch (err: any) {
-        showToast(err?.response?.data?.detail || '删除分组失败', 'error')
-    } finally {
-        groupDeleteSubmitting.value = false
     }
 }
 
@@ -1277,15 +1124,25 @@ onUnmounted(() => {
             </div>
 
             <div class="filter-group" v-if="!showDraftOnly">
-                <span class="filter-label">分组</span>
-                <select
-                    :value="filterGroup || ''"
-                    @change="filterGroup = ($event.target as HTMLSelectElement).value || null"
-                    class="filter-select"
-                >
-                    <option value="">全部分组</option>
-                    <option v-for="g in groups" :key="g" :value="g">{{ g }}</option>
-                </select>
+                <span class="filter-label">赛季</span>
+                <AppSelect
+                    class="filter-group-select"
+                    size="sm"
+                    :model-value="filterSeason || ''"
+                    :options="seasonFilterOptions"
+                    @update:model-value="filterSeason = $event || null"
+                />
+            </div>
+
+            <div class="filter-group" v-if="!showDraftOnly">
+                <span class="filter-label">类型</span>
+                <AppSelect
+                    class="filter-group-select"
+                    size="sm"
+                    :model-value="filterCategory || ''"
+                    :options="categoryFilterOptions"
+                    @update:model-value="filterCategory = $event || null"
+                />
             </div>
 
             <div class="filter-attributes" v-if="!showDraftOnly">
@@ -1335,64 +1192,15 @@ onUnmounted(() => {
                 </button>
                 <button
                     class="btn-sort"
-                    :class="{ active: sortBy === 'price' }"
-                    @click="toggleSortBy('price')"
-                    :title="'按价格' + (sortBy === 'price' ? (sortOrder === 'asc' ? '升序' : '降序') : '排序')"
+                    :class="{ active: sortBy === 'stats' }"
+                    @click="toggleSortBy('stats')"
+                    :title="'按种族值' + (sortBy === 'stats' ? (sortOrder === 'asc' ? '升序' : '降序') : '排序')"
                 >
-                    <AppIcon name="coin" :size="14" /> 价格{{ sortBy === 'price' ? (sortOrder === 'asc' ? '↑' : '↓') : '' }}
+                    <AppIcon name="sparkles" :size="14" /> 种族值{{ sortBy === 'stats' ? (sortOrder === 'asc' ? '↑' : '↓') : '' }}
                 </button>
             </div>
         </div>
 
-        <div class="group-color-manager" v-if="!showDraftOnly">
-            <h3 class="section-title-text"><AppIcon name="folder-open" :size="16" /> 分组管理</h3>
-            <div class="color-cards-grid">
-                <div v-for="group in groups" :key="group" class="color-card">
-                    <div class="color-card-header">
-                        <span
-                            class="color-preview"
-                            :style="{ background: getGroupColor(group) }"
-                        ></span>
-                        <span
-                            v-if="editingGroupName !== group"
-                            class="group-name group-name-editable"
-                            @dblclick="startRenameGroup(group)"
-                            :title="'双击改名'"
-                        >{{ group }}</span>
-                        <input
-                            v-else
-                            v-model="editingGroupNewName"
-                            type="text"
-                            class="group-rename-input"
-                            @keydown="handleRenameKeydown(group, $event)"
-                            @blur="submitRenameGroup(group)"
-                            ref="groupRenameInput"
-                        />
-                        <button
-                            v-if="editingGroupName !== group"
-                            class="btn-rename-group"
-                            @click="startRenameGroup(group)"
-                            title="重命名分组"
-                        ><AppIcon name="pencil" :size="14" /></button>
-                        <button
-                            v-if="editingGroupName !== group && group !== '草稿'"
-                            class="btn-delete-group"
-                            @click="confirmDeleteGroup(group)"
-                            title="删除分组（组内精灵移入草稿箱）"
-                        ><AppIcon name="trash" :size="14" /></button>
-                    </div>
-                    <div class="color-card-body">
-                        <input
-                            type="color"
-                            :value="getGroupColor(group)"
-                            @input="updateGroupColor(group, ($event.target as HTMLInputElement).value)"
-                            class="color-picker-small"
-                        />
-                        <span class="color-hex">{{ getGroupColor(group) }}</span>
-                    </div>
-                </div>
-            </div>
-        </div>
 
         <div v-if="loading" class="state-container">
             <div class="loading-spinner"></div>
@@ -1436,21 +1244,8 @@ onUnmounted(() => {
                         </div>
                         <div class="mobile-card-meta">
                             <span class="mobile-card-price">
-                                价格:
-                                <input
-                                    v-if="editingPricePetId === pet.id"
-                                    v-model="editingPriceValue"
-                                    type="number"
-                                    min="0"
-                                    class="price-input mobile-price-input"
-                                    @keydown="handlePriceKeydown(pet, $event)"
-                                    @blur="saveEditPrice(pet)"
-                                />
-                                <span
-                                    v-else
-                                    class="price-tag editable"
-                                    @click="startEditPrice(pet)"
-                                >{{ pet.price }}</span>
+                                种族值:
+                                <span class="stat-total-tag">{{ pet.stats?.total || '—' }}</span>
                             </span>
                             <span class="status-tag" :class="pet.is_active ? 'status-active' : (pet.group === '草稿' && !pet.is_active ? 'status-draft' : 'status-inactive')">
                                 {{ pet.is_active ? '已上架' : (pet.group === '草稿' && !pet.is_active ? '草稿' : '已下架') }}
@@ -1500,7 +1295,7 @@ onUnmounted(() => {
                         <th class="col-name">名称</th>
                         <th class="col-group">分组</th>
                         <th class="col-attr">属性</th>
-                        <th class="col-price">价格</th>
+                        <th class="col-price">种族值</th>
                         <th class="col-stage">阶段</th>
                         <th class="col-status">状态</th>
                         <th class="col-actions">操作</th>
@@ -1548,25 +1343,7 @@ onUnmounted(() => {
                             </div>
                         </td>
                         <td class="col-price">
-                            <div class="price-cell">
-                                <input
-                                    v-if="editingPricePetId === pet.id"
-                                    v-model="editingPriceValue"
-                                    type="number"
-                                    min="0"
-                                    class="price-input"
-                                    @keydown="handlePriceKeydown(pet, $event)"
-                                    @blur="saveEditPrice(pet)"
-                                    ref="priceInput"
-                                />
-                                <span
-                                    v-else
-                                    class="price-tag editable"
-                                    @click="startEditPrice(pet)"
-                                >
-                                    {{ pet.price }}
-                                </span>
-                            </div>
+                            <span class="stat-total-tag">{{ pet.stats?.total || '—' }}</span>
                         </td>
                         <td class="col-stage">
                             <div class="stage-cell">
@@ -1655,16 +1432,15 @@ onUnmounted(() => {
                                 <span>统一分组</span>
                                 <input v-model="batchDefaultGroup" list="batch-group-options" class="form-input" placeholder="分组" />
                             </label>
-                            <label class="batch-field">
+                            <div class="batch-field">
                                 <span>统一阶段</span>
-                                <select v-model="batchDefaultStage" class="form-input">
-                                    <option v-for="s in stageOptions" :key="s" :value="s">{{ s }}</option>
-                                </select>
-                            </label>
-                            <label class="batch-field">
-                                <span>统一价格</span>
-                                <input v-model.number="batchDefaultPrice" type="number" min="0" class="form-input" />
-                            </label>
+                                <AppSelect
+                                    size="sm"
+                                    :model-value="batchDefaultStage"
+                                    :options="stageSelectOptions"
+                                    @update:model-value="batchDefaultStage = $event || 'I阶段'"
+                                />
+                            </div>
                             <div class="batch-toolbar-actions">
                                 <button class="batch-tool-btn" @click="applyBatchDefaults">应用到全部</button>
                                 <button class="batch-tool-btn" @click="rematchBatchByNames">按名字重新匹配</button>
@@ -1681,7 +1457,6 @@ onUnmounted(() => {
                                 <span class="col-name">精灵名称</span>
                                 <span class="col-attrs">属性</span>
                                 <span class="col-group">分组</span>
-                                <span class="col-price">价格</span>
                                 <span class="col-stage">阶段</span>
                                 <span class="col-status">状态</span>
                                 <span class="col-op"></span>
@@ -1705,13 +1480,14 @@ onUnmounted(() => {
                                     <div class="col-group">
                                         <input v-model="item.group" list="batch-group-options" class="form-input batch-mini-input" placeholder="分组" :disabled="item.status === 'done'" />
                                     </div>
-                                    <div class="col-price">
-                                        <input v-model.number="item.price" type="number" min="0" class="form-input batch-mini-input" :disabled="item.status === 'done'" />
-                                    </div>
                                     <div class="col-stage">
-                                        <select v-model="item.stage" class="form-input batch-mini-input" :disabled="item.status === 'done'">
-                                            <option v-for="s in stageOptions" :key="s" :value="s">{{ s }}</option>
-                                        </select>
+                                        <AppSelect
+                                            size="sm"
+                                            :model-value="item.stage"
+                                            :options="stageSelectOptions"
+                                            :disabled="item.status === 'done'"
+                                            @update:model-value="item.stage = $event || 'I阶段'"
+                                        />
                                     </div>
                                     <div class="col-status">
                                         <span class="batch-status" :class="'st-' + item.status">
@@ -1765,212 +1541,248 @@ onUnmounted(() => {
         </div>
 
         <!-- 添加/编辑弹窗 -->
-        <div v-if="showFormModal" class="modal-overlay">
-            <div class="modal-card">
-                <div class="modal-header">
-                    <h3 class="modal-title">{{ formTitle }}</h3>
-                    <button class="modal-close" @click="closeFormModal"><AppIcon name="x" :size="18" /></button>
-                </div>
-                <div class="modal-body">
-                    <div class="form-group">
-                        <label class="form-label">精灵名称</label>
-                        <input
-                            v-model="formData.name"
-                            type="text"
-                            placeholder="请输入精灵名称"
-                            class="form-input"
-                        />
-                    </div>
-
-                    <div class="form-group">
-                        <label class="form-label">精灵图片 URL</label>
-                        <input
-                            v-model="formData.image_url"
-                            type="text"
-                            placeholder="请输入图片地址"
-                            class="form-input"
-                        />
-                        <div v-if="formData.image_url" class="image-preview">
-                            <img :src="getFullUrl(formData.image_url)" alt="预览" class="preview-img" />
+        <div v-if="showFormModal" class="modal-overlay" @click.self="closeFormModal">
+            <div class="modal-card form-modal">
+                    <header class="drawer-head">
+                        <div class="drawer-head-main">
+                            <h3 class="drawer-title">{{ formTitle }}</h3>
+                            <p class="drawer-sub">{{ categoryMeta.hint }}</p>
                         </div>
-                        <div class="upload-row">
-                            <label
-                                class="upload-btn"
-                                :class="{ uploading, 'drag-over': isDragOver }"
-                                @dragover="handleDragOver"
-                                @dragleave="handleDragLeave"
-                                @drop="handleDrop"
-                            >
-                                <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" @change="handleFileSelect" />
-                                <span v-if="uploadProgress">{{ uploadProgress }}</span>
-                                <span v-else-if="isDragOver"><AppIcon name="folder-open" :size="16" /> 释放以上传图片</span>
-                                <span v-else><AppIcon name="folder" :size="16" /> 本地选择图片（或拖拽至此）</span>
-                            </label>
-                        </div>
-                    </div>
+                        <button class="drawer-close" @click="closeFormModal"><AppIcon name="x" :size="18" /></button>
+                    </header>
 
-                    <div class="form-group">
-                        <label class="form-label">精灵属性（多选）</label>
-                        <div class="attr-select-grid">
+                    <div class="drawer-body">
+                        <!-- 类型切换：决定下方展示哪些区块 -->
+                        <div class="type-picker">
                             <button
-                                v-for="attr in ATTRIBUTES"
-                                :key="attr"
-                                class="attr-select-btn"
-                                :class="{ selected: formData.attributes.includes(attr) }"
-                                @click="toggleAttribute(attr)"
-                            >
-                                <img :src="getAttributeIconPath(attr)" :alt="attr" class="attr-select-icon" />
-                                <span>{{ attr }}</span>
-                            </button>
+                                v-for="c in CATEGORIES"
+                                :key="c"
+                                type="button"
+                                class="type-chip"
+                                :class="{ active: formData.category === c }"
+                                @click="formData.category = c"
+                            >{{ c }}</button>
                         </div>
-                    </div>
 
-                    <div class="form-group">
-                        <label class="form-label">购买价格</label>
-                        <input
-                            v-model.number="formData.price"
-                            type="number"
-                            placeholder="请输入价格"
-                            class="form-input"
-                            min="0"
-                            step="1"
-                        />
-                    </div>
+                        <!-- 01 基础信息 -->
+                        <section class="form-block">
+                            <div class="block-head"><span class="block-index">01</span>基础信息</div>
+                            <div class="block-body">
+                                <div class="field-grid">
+                                    <div class="field">
+                                        <label class="field-label">精灵名称 <i>*</i></label>
+                                        <input v-model="formData.name" type="text" placeholder="请输入精灵名称" class="field-input" />
+                                    </div>
+                                    <div class="field">
+                                        <label class="field-label">阶段</label>
+                                        <AppSelect
+                                            :model-value="formData.stage"
+                                            :options="stageSelectOptions"
+                                            @update:model-value="formData.stage = $event || 'I阶段'"
+                                        />
+                                    </div>
+                                    <div class="field">
+                                        <label class="field-label">图鉴编号</label>
+                                        <input v-model="formData.dex_number" type="text" placeholder="如 021" class="field-input" />
+                                    </div>
+                                </div>
 
-                    <div class="form-group">
-                        <label class="form-label">阶段</label>
-                        <select v-model="formData.stage" class="form-input">
-                            <option v-for="s in stageOptions" :key="s" :value="s">{{ s }}</option>
-                        </select>
-                    </div>
+                                <div class="field">
+                                    <label class="field-label">精灵图片 <i>*</i></label>
+                                    <div class="image-input-row">
+                                        <input v-model="formData.image_url" type="text" placeholder="图片地址，或从本地选择" class="field-input" />
+                                        <label class="mini-upload" :class="{ uploading, 'drag-over': isDragOver }" @dragover="handleDragOver" @dragleave="handleDragLeave" @drop="handleDrop">
+                                            <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" @change="handleFileSelect" />
+                                            <AppIcon name="upload" :size="14" />
+                                            <span>{{ uploadProgress || '上传' }}</span>
+                                        </label>
+                                    </div>
+                                    <div v-if="formData.image_url" class="image-preview">
+                                        <img :src="getFullUrl(formData.image_url)" alt="预览" class="preview-img" />
+                                    </div>
+                                </div>
 
-                    <div class="form-row">
-                        <div class="form-group">
-                            <label class="form-label">图鉴编号</label>
-                            <input
-                                v-model="formData.dex_number"
-                                type="text"
-                                placeholder="如 021"
-                                class="form-input"
-                            />
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">登场赛季</label>
-                            <input
-                                v-model="formData.season"
-                                type="text"
-                                placeholder="如 S2"
-                                class="form-input"
-                            />
-                        </div>
-                    </div>
+                                <div class="field">
+                                    <label class="field-label">精灵属性 <i>*</i></label>
+                                    <div class="attr-select-grid">
+                                        <button
+                                            v-for="attr in ATTRIBUTES"
+                                            :key="attr"
+                                            type="button"
+                                            class="attr-select-btn"
+                                            :class="{ selected: formData.attributes.includes(attr) }"
+                                            @click="toggleAttribute(attr)"
+                                        >
+                                            <img :src="getAttributeIconPath(attr)" :alt="attr" class="attr-select-icon" />
+                                            <span>{{ attr }}</span>
+                                        </button>
+                                    </div>
+                                </div>
 
-                    <div class="form-group">
-                        <label class="form-label">精灵类型</label>
-                        <select v-model="formData.category" class="form-input">
-                            <option value="普通精灵">普通精灵</option>
-                            <option value="奇遇精灵">奇遇精灵</option>
-                            <option value="传说精灵">传说精灵</option>
-                            <option value="战令精灵">战令精灵</option>
-                            <option value="活动精灵">活动精灵</option>
-                        </select>
-                    </div>
+                                <div class="field-grid">
+                                    <div class="field">
+                                        <label class="field-label">分组 <i>*</i></label>
+                                        <AppSelect
+                                            :model-value="formData.is_custom_group ? '__custom__' : formData.group"
+                                            :options="formGroupOptions"
+                                            placeholder="请选择分组"
+                                            @update:model-value="setFormGroup"
+                                        />
+                                    </div>
+                                    <div class="field">
+                                        <label class="field-label">
+                                            登场赛季
+                                            <span v-if="categoryMeta.extra === 'season'" class="field-tip">建议填写</span>
+                                        </label>
+                                        <input v-model="formData.season" type="text" placeholder="如 S2" class="field-input" />
+                                    </div>
+                                </div>
 
-                    <div class="form-group">
-                        <label class="form-label">精灵描述</label>
-                        <textarea
-                            v-model="formData.description"
-                            placeholder="请输入精灵描述"
-                            class="form-textarea"
-                            rows="3"
-                        ></textarea>
-                    </div>
-
-                    <div class="form-group">
-                        <label class="form-label">
-                            能力特点
-                            <button type="button" class="add-ability-btn" @click="addAbility" title="添加特点">+</button>
-                        </label>
-                        <div class="abilities-list-edit">
-                            <div v-for="(ability, index) in formData.abilities" :key="index" class="ability-item">
-                                <input
-                                    type="text"
-                                    :value="ability"
-                                    @input="updateAbility(index, ($event.target as HTMLInputElement).value)"
-                                    placeholder="输入能力特点..."
-                                    class="form-input ability-input"
-                                />
-                                <button type="button" class="remove-ability-btn" @click="removeAbility(index)" title="删除"><AppIcon name="x" :size="14" /></button>
+                                <div v-if="formData.is_custom_group" class="custom-group-panel">
+                                    <input v-model="formData.custom_group" type="text" placeholder="输入自定义分组名称" class="field-input" />
+                                    <div class="color-picker-row">
+                                        <input type="color" v-model="formData.custom_group_color" class="color-input-native" />
+                                        <span class="color-preview-dot" :style="{ background: formData.custom_group_color }"></span>
+                                        <span class="color-hex-text">{{ formData.custom_group_color }}</span>
+                                    </div>
+                                    <div class="preset-colors">
+                                        <button
+                                            v-for="c in PRESET_COLORS"
+                                            :key="c"
+                                            type="button"
+                                            class="preset-color-btn"
+                                            :class="{ selected: formData.custom_group_color === c }"
+                                            :style="{ background: c }"
+                                            @click="formData.custom_group_color = c"
+                                            :title="c"
+                                        ></button>
+                                    </div>
+                                </div>
                             </div>
-                            <p v-if="formData.abilities.length === 0" class="no-abilities-hint">暂无能力特点，点击 + 添加</p>
-                        </div>
+                        </section>
+
+                        <!-- 02 外观 -->
+                        <section v-if="categoryMeta.appearance" class="form-block">
+                            <div class="block-head"><span class="block-index">02</span>外观素材<span class="block-optional">选填</span></div>
+                            <div class="block-body">
+                                <div class="field-grid">
+                                    <div class="field">
+                                        <label class="field-label">详情立绘地址</label>
+                                        <input v-model="formData.portrait_url" type="text" placeholder="留空则使用精灵图片" class="field-input" />
+                                        <div v-if="formData.portrait_url" class="image-preview small">
+                                            <img :src="getFullUrl(formData.portrait_url)" alt="立绘预览" class="preview-img" />
+                                        </div>
+                                    </div>
+                                    <div class="field">
+                                        <label class="field-label">异色蛋图片</label>
+                                        <input v-model="formData.egg_image" type="text" placeholder="异色蛋图片地址" class="field-input" />
+                                        <div v-if="formData.egg_image" class="image-preview small">
+                                            <img :src="getFullUrl(formData.egg_image)" alt="异色蛋预览" class="preview-img" />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        <!-- 03 战斗数据 -->
+                        <section v-if="categoryMeta.combat" class="form-block">
+                            <div class="block-head"><span class="block-index">03</span>战斗数据<span class="block-optional">选填</span></div>
+                            <div class="block-body">
+                                <div class="field">
+                                    <label class="field-label">各项种族值<span class="stat-total-inline">总和 {{ statTotal }}</span></label>
+                                    <div class="stats-grid">
+                                        <div v-for="s in [
+                                            { key: 'hp', label: '生命' },
+                                            { key: 'atk', label: '物攻' },
+                                            { key: 'matk', label: '魔攻' },
+                                            { key: 'def', label: '物防' },
+                                            { key: 'mdef', label: '魔防' },
+                                            { key: 'spd', label: '速度' }
+                                        ]" :key="s.key" class="stat-field">
+                                            <span class="stat-name">{{ s.label }}</span>
+                                            <input v-model.number="formData.stats[s.key]" type="number" min="0" class="field-input stat-input" />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="field-grid">
+                                    <div class="field">
+                                        <label class="field-label">特性名称</label>
+                                        <input v-model="formData.trait_name" type="text" placeholder="如 火焰之躯" class="field-input" />
+                                    </div>
+                                    <div class="field">
+                                        <label class="field-label">特性图标地址</label>
+                                        <input v-model="formData.trait_icon" type="text" placeholder="特性图标 URL（选填）" class="field-input" />
+                                    </div>
+                                </div>
+
+                                <div class="field">
+                                    <label class="field-label">特性说明</label>
+                                    <textarea v-model="formData.trait_desc" rows="2" placeholder="描述特性效果" class="field-textarea"></textarea>
+                                </div>
+
+                                <div class="field-grid">
+                                    <div class="field">
+                                        <label class="field-label">身高/体重</label>
+                                        <input v-model="formData.height_weight" type="text" placeholder="如 0.8m / 12kg" class="field-input" />
+                                    </div>
+                                    <div class="field">
+                                        <label class="field-label">蛋组</label>
+                                        <input v-model="formData.egg_group" type="text" placeholder="如 龙组 / 飞行组" class="field-input" />
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        <!-- 04 获取与展示 -->
+                        <section class="form-block">
+                            <div class="block-head"><span class="block-index">04</span>获取与展示</div>
+                            <div class="block-body">
+                                <div class="field-grid">
+                                    <div class="field">
+                                        <label class="field-label">
+                                            星光值
+                                            <span v-if="categoryMeta.extra === 'star'" class="field-tip">建议填写</span>
+                                        </label>
+                                        <input v-model.number="formData.star_value" type="number" min="0" class="field-input" />
+                                    </div>
+                                    <div class="field">
+                                        <label class="field-label">洛克贝</label>
+                                        <input v-model.number="formData.review_price" type="number" min="0" class="field-input" />
+                                    </div>
+                                </div>
+
+                                <div class="field">
+                                    <label class="field-label">
+                                        获取来源链接
+                                        <span v-if="categoryMeta.extra === 'source'" class="field-tip">建议填写</span>
+                                    </label>
+                                    <input v-model="formData.source_url" type="text" placeholder="https://..." class="field-input" />
+                                </div>
+
+                                <div class="field">
+                                    <label class="field-label">精灵描述</label>
+                                    <textarea v-model="formData.description" rows="3" placeholder="请输入精灵描述" class="field-textarea"></textarea>
+                                </div>
+                            </div>
+                        </section>
                     </div>
 
-                    <div class="form-group">
-                        <label class="form-label">分组选择</label>
-                        <select
-                            :value="formData.is_custom_group ? '__custom__' : formData.group"
-                            @change="handleGroupSelect"
-                            class="form-input"
+                    <footer class="drawer-foot">
+                        <button class="btn-cancel" @click="closeFormModal">取消</button>
+                        <button class="btn-draft" :disabled="formSubmitting || !formData.name.trim()" @click="handleSaveDraft">
+                            <span v-if="formSubmitting" class="btn-spinner"></span>
+                            {{ formSubmitting ? '保存中...' : '存草稿' }}
+                        </button>
+                        <button
+                            class="btn-save"
+                            :disabled="formSubmitting || !formData.name.trim() || !formData.image_url.trim() || !effectiveGroup"
+                            @click="handleFormSubmit"
                         >
-                            <option value="" disabled>请选择分组</option>
-                            <option v-for="g in groups" :key="g" :value="g">{{ g }}</option>
-                            <option value="__custom__">自定义分组...</option>
-                        </select>
-                        <input
-                            v-if="formData.is_custom_group"
-                            v-model="formData.custom_group"
-                            type="text"
-                            placeholder="输入自定义分组名称"
-                            class="form-input custom-group-input"
-                        />
-                        <div v-if="formData.is_custom_group" class="color-picker-section">
-                            <label class="form-label">组别颜色</label>
-                            <div class="color-picker-row">
-                                <input
-                                    type="color"
-                                    v-model="formData.custom_group_color"
-                                    class="color-input-native"
-                                />
-                                <span
-                                    class="color-preview-dot"
-                                    :style="{ background: formData.custom_group_color }"
-                                ></span>
-                                <span class="color-hex-text">{{ formData.custom_group_color }}</span>
-                            </div>
-                            <div class="preset-colors">
-                                <button
-                                    v-for="c in PRESET_COLORS"
-                                    :key="c"
-                                    class="preset-color-btn"
-                                    :class="{ selected: formData.custom_group_color === c }"
-                                    :style="{ background: c }"
-                                    @click="formData.custom_group_color = c"
-                                    :title="c"
-                                ></button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button class="btn-cancel" @click="closeFormModal">取消</button>
-                    <button
-                        class="btn-draft"
-                        :disabled="formSubmitting || !formData.name.trim()"
-                        @click="handleSaveDraft"
-                    >
-                        <span v-if="formSubmitting" class="btn-spinner"></span>
-                        {{ formSubmitting ? '保存中...' : '存草稿' }}
-                    </button>
-                    <button
-                        class="btn-save"
-                        :disabled="formSubmitting || !formData.name.trim() || !formData.image_url.trim() || !effectiveGroup"
-                        @click="handleFormSubmit"
-                    >
-                        <span v-if="formSubmitting" class="btn-spinner"></span>
-                        {{ formSubmitting ? '保存中...' : '保存' }}
-                    </button>
-                </div>
+                            <span v-if="formSubmitting" class="btn-spinner"></span>
+                            {{ formSubmitting ? '保存中...' : '保存' }}
+                        </button>
+                    </footer>
             </div>
         </div>
 
@@ -1997,34 +1809,6 @@ onUnmounted(() => {
                     >
                         <span v-if="deleteSubmitting" class="btn-spinner"></span>
                         {{ deleteSubmitting ? '删除中...' : '确认删除' }}
-                    </button>
-                </div>
-            </div>
-        </div>
-
-        <!-- 删除分组确认弹窗 -->
-        <div v-if="deletingGroupName" class="modal-overlay">
-            <div class="modal-card modal-confirm">
-                <div class="modal-header modal-header-danger">
-                    <h3 class="modal-title">删除分组</h3>
-                    <button class="modal-close" @click="cancelDeleteGroup"><AppIcon name="x" :size="18" /></button>
-                </div>
-                <div class="modal-body confirm-body">
-                    <div class="confirm-icon"><AppIcon name="folder-open" :size="44" /></div>
-                    <p class="confirm-text">
-                        确定删除分组 <strong>"{{ deletingGroupName }}"</strong> 吗？
-                    </p>
-                    <p class="confirm-hint">该分组下的精灵会全部移入「草稿箱」，不会丢失</p>
-                </div>
-                <div class="modal-footer">
-                    <button class="btn-cancel" @click="cancelDeleteGroup">取消</button>
-                    <button
-                        class="btn-save btn-danger"
-                        :disabled="groupDeleteSubmitting"
-                        @click="handleDeleteGroup"
-                    >
-                        <span v-if="groupDeleteSubmitting" class="btn-spinner"></span>
-                        {{ groupDeleteSubmitting ? '删除中...' : '确认删除' }}
                     </button>
                 </div>
             </div>
@@ -2090,48 +1874,46 @@ onUnmounted(() => {
 .btn-add {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 12px 28px;
-    border: none;
-    border-radius: 12px;
-    font-size: 15px;
-    font-weight: 700;
+    gap: 7px;
+    height: 38px;
+    padding: 0 16px;
+    border: 1px solid #2563eb;
+    border-radius: 10px;
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
     color: #fff;
-    background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+    background: #2563eb;
     cursor: pointer;
-    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-    box-shadow: 0 6px 20px rgba(37, 99, 235, 0.35);
+    transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
     position: relative;
-    overflow: hidden;
+    white-space: nowrap;
 }
 
 .btn-add::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: -100%;
-    width: 100%;
-    height: 100%;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.25), transparent);
-    transition: left 0.5s;
+    display: none;
 }
 
 .btn-add:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 10px 28px rgba(37, 99, 235, 0.5);
-}
-
-.btn-add:hover::before {
-    left: 100%;
+    background: #1d4ed8;
+    border-color: #1d4ed8;
+    transform: none;
+    box-shadow: 0 2px 8px -2px rgba(37, 99, 235, 0.45);
 }
 
 .btn-add:active {
-    transform: translateY(-3px) scale(0.97);
+    transform: none;
+    background: #1e40af;
+    box-shadow: none;
 }
 
 .btn-add-icon {
-    font-size: 20px;
-    font-weight: 300;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    font-weight: 400;
     line-height: 1;
 }
 
@@ -2139,7 +1921,7 @@ onUnmounted(() => {
 .header-actions {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 8px;
     flex-wrap: wrap;
 }
 
@@ -2147,218 +1929,65 @@ onUnmounted(() => {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 12px 24px;
-    border: 2px solid transparent;
-    border-radius: 12px;
-    font-size: 14px;
-    font-weight: 700;
-    color: #fff;
+    height: 38px;
+    padding: 0 15px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    border-radius: 10px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #475569;
+    background: #ffffff;
     cursor: pointer;
-    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
     white-space: nowrap;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
 .btn-batch:disabled {
-    opacity: 0.5;
+    opacity: 0.55;
     cursor: not-allowed;
     transform: none !important;
 }
 
 .btn-batch-on {
-    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-    box-shadow: 0 6px 20px rgba(16, 185, 129, 0.35);
+    color: #0f766e;
+    border-color: rgba(13, 148, 136, 0.4);
+    background: rgba(13, 148, 136, 0.07);
 }
 
 .btn-batch-on:hover:not(:disabled) {
-    transform: translateY(-3px);
-    box-shadow: 0 10px 28px rgba(16, 185, 129, 0.5);
+    transform: none;
+    background: rgba(13, 148, 136, 0.13);
+    border-color: rgba(13, 148, 136, 0.55);
+    box-shadow: none;
 }
 
 .btn-batch-off {
-    background: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
-    box-shadow: 0 6px 20px rgba(249, 115, 22, 0.35);
+    color: #b91c1c;
+    border-color: rgba(239, 68, 68, 0.35);
+    background: rgba(239, 68, 68, 0.06);
 }
 
 .btn-batch-off:hover:not(:disabled) {
-    transform: translateY(-3px);
-    box-shadow: 0 10px 28px rgba(249, 115, 22, 0.5);
+    transform: none;
+    background: rgba(239, 68, 68, 0.12);
+    border-color: rgba(239, 68, 68, 0.5);
+    box-shadow: none;
 }
 
 /* ======== 筛选栏 ======== */
 .filter-bar {
     display: flex;
     align-items: center;
-    gap: 16px;
+    gap: 14px;
     flex-wrap: wrap;
-    background: linear-gradient(145deg, rgba(255, 255, 255, 0.55) 0%, rgba(248, 250, 252, 0.5) 100%);
+    background: rgba(255, 255, 255, 0.76);
     border-radius: 16px;
-    padding: 16px 20px;
-    margin-bottom: 20px;
-    box-shadow: 0 6px 24px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.5);
-    border: 2px solid rgba(37, 99, 235, 0.12);
-    backdrop-filter: blur(6px);
-}
-
-/* ======== 分组颜色管理器 ======== */
-.group-color-manager {
-    background: linear-gradient(145deg, rgba(255, 255, 255, 0.55) 0%, rgba(248, 250, 252, 0.5) 100%);
-    border-radius: 16px;
-    padding: 20px;
-    margin-bottom: 20px;
-    box-shadow: 0 6px 24px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.5);
-    border: 2px solid rgba(37, 99, 235, 0.12);
-    backdrop-filter: blur(6px);
-}
-
-.section-title-text {
-    font-size: 16px;
-    font-weight: 800;
-    color: #1e293b;
-    margin: 0 0 16px 0;
-    letter-spacing: 0.5px;
-}
-
-.color-cards-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: 12px;
-}
-
-.color-card {
-    background: #fff;
-    border-radius: 12px;
-    padding: 14px;
-    border: 2px solid #e2e8f0;
-    transition: all 0.25s ease;
-}
-
-.color-card:hover {
-    border-color: #2563eb;
-    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.15);
-    transform: translateY(-2px);
-}
-
-.color-card-header {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 10px;
-}
-
-.color-preview {
-    width: 28px;
-    height: 28px;
-    border-radius: 8px;
-    border: 2px solid rgba(15, 23, 42, 0.1);
-    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1);
-}
-
-.group-name {
-    font-size: 14px;
-    font-weight: 700;
-    color: #1e293b;
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.group-name-editable {
-    cursor: pointer;
-    border-bottom: 1px dashed transparent;
-    transition: all 0.2s ease;
-    padding: 2px 4px;
-    border-radius: 4px;
-}
-
-.group-name-editable:hover {
-    border-bottom-color: #2563eb;
-    background: rgba(37, 99, 235, 0.06);
-}
-
-.group-rename-input {
-    font-size: 13px;
-    font-weight: 700;
-    color: #1e293b;
-    border: 2px solid #f59e0b;
-    border-radius: 6px;
-    padding: 4px 8px;
-    outline: none;
-    background: #fff;
-    width: 100%;
-    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
-}
-
-.btn-rename-group {
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    border: none;
-    border-radius: 4px;
-    background: transparent;
-    color: #94a3b8;
-    font-size: 12px;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-}
-
-.btn-rename-group:hover {
-    background: rgba(37, 99, 235, 0.1);
-    color: #2563eb;
-}
-
-.btn-delete-group {
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    border: none;
-    border-radius: 4px;
-    background: transparent;
-    color: #94a3b8;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-}
-
-.btn-delete-group:hover {
-    background: rgba(239, 68, 68, 0.12);
-    color: #ef4444;
-}
-
-.color-card-body {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.color-picker-small {
-    width: 36px;
-    height: 32px;
-    border: 2px solid #e2e8f0;
-    border-radius: 8px;
-    cursor: pointer;
-    padding: 2px;
-    background: #fff;
-    transition: border-color 0.2s ease;
-}
-
-.color-picker-small:hover {
-    border-color: #2563eb;
-}
-
-.color-hex {
-    font-size: 13px;
-    font-weight: 600;
-    color: #475569;
-    font-family: monospace;
+    padding: 12px 16px;
+    margin-bottom: 16px;
+    box-shadow: 0 12px 28px -20px rgba(15, 23, 42, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    backdrop-filter: blur(10px);
 }
 
 .filter-label {
@@ -2405,29 +2034,6 @@ onUnmounted(() => {
     display: flex;
     align-items: center;
     gap: 8px;
-}
-
-.filter-select {
-    padding: 10px 36px 10px 14px;
-    border-radius: 10px;
-    border: 2px solid #e2e8f0;
-    font-size: 14px;
-    font-weight: 600;
-    outline: none;
-    transition: all 0.25s ease;
-    background: #f8fafc;
-    color: #1e293b;
-    cursor: pointer;
-    appearance: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23475569' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 12px center;
-}
-
-.filter-select:focus {
-    border-color: #2563eb;
-    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.15);
-    background-color: #fff;
 }
 
 .filter-attributes {
@@ -2511,36 +2117,6 @@ onUnmounted(() => {
 
 .btn-refresh:active {
     transform: translateY(-2px) scale(0.97);
-}
-
-.btn-draft-box {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 10px 20px;
-    border-radius: 10px;
-    font-size: 13px;
-    font-weight: 700;
-    border: 2px solid #e2e8f0;
-    background: #fff;
-    color: #475569;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    white-space: nowrap;
-}
-
-.btn-draft-box:hover {
-    border-color: #f59e0b;
-    color: #d97706;
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(245, 158, 11, 0.15);
-}
-
-.btn-draft-box.active {
-    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
-    color: #fff;
-    border-color: transparent;
-    box-shadow: 0 4px 14px rgba(245, 158, 11, 0.35);
 }
 
 /* ======== 排序按钮 ======== */
@@ -2652,12 +2228,12 @@ onUnmounted(() => {
 
 /* ======== 表格 ======== */
 .table-wrapper {
-    background: linear-gradient(145deg, rgba(255, 255, 255, 0.55) 0%, rgba(248, 250, 252, 0.5) 100%);
-    border-radius: 20px;
-    box-shadow: 0 6px 24px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.5);
-    border: 2px solid rgba(37, 99, 235, 0.12);
+    background: rgba(255, 255, 255, 0.76);
+    border-radius: 16px;
+    box-shadow: 0 12px 28px -20px rgba(15, 23, 42, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.2);
     overflow: hidden;
-    backdrop-filter: blur(6px);
+    backdrop-filter: blur(10px);
 }
 
 .pet-table {
@@ -2667,18 +2243,18 @@ onUnmounted(() => {
 }
 
 .pet-table thead {
-    background: linear-gradient(135deg, #1e293b 0%, #1e3a5f 50%, #0f2847 100%);
+    background: linear-gradient(180deg, rgba(241, 245, 249, 0.95), rgba(233, 240, 249, 0.9));
 }
 
 .pet-table th {
-    padding: 14px 16px;
-    font-size: 13px;
+    padding: 12px 16px;
+    font-size: 12.5px;
     font-weight: 700;
-    color: #cbd5e1;
+    color: #64748b;
     text-align: left;
     letter-spacing: 0.5px;
     white-space: nowrap;
-    border-bottom: 2px solid rgba(59, 130, 246, 0.25);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.24);
 }
 
 .col-drag-handle { width: 36px; }
@@ -2741,22 +2317,8 @@ onUnmounted(() => {
     background: rgba(37, 99, 235, 0.08) !important;
 }
 
-.drag-fallback {
-    opacity: 0.95 !important;
-    background: #ffffff !important;
-    border-radius: 12px !important;
-    box-shadow: 0 18px 44px rgba(15, 23, 42, 0.28), 0 0 0 2px rgba(99, 102, 241, 0.35) !important;
-    overflow: hidden;
-    table-layout: fixed;
-    pointer-events: none;
-}
-
 .drag-dragging {
     opacity: 0.45;
-}
-
-.drag-fallback td {
-    background: #ffffff;
 }
 
 .drag-handle:active {
@@ -2841,64 +2403,6 @@ onUnmounted(() => {
     color: #94a3b8;
 }
 
-.price-tag {
-    display: inline-block;
-    padding: 4px 16px;
-    border-radius: 20px;
-    font-size: 14px;
-    font-weight: 800;
-    color: #fff;
-    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
-    box-shadow: 0 2px 10px rgba(245, 158, 11, 0.3);
-    transition: all 0.25s ease;
-}
-
-.price-tag.editable {
-    cursor: pointer;
-}
-
-.price-tag.editable:hover {
-    transform: scale(1.08);
-    box-shadow: 0 4px 16px rgba(245, 158, 11, 0.45);
-    background: linear-gradient(135deg, #d97706 0%, #b45309 100%);
-}
-
-.price-cell {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.price-input {
-    width: 70px;
-    padding: 6px 12px;
-    border-radius: 8px;
-    border: 2px solid #f59e0b;
-    font-size: 14px;
-    font-weight: 700;
-    text-align: center;
-    background: #fff;
-    color: #1e293b;
-    outline: none;
-    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2);
-    transition: all 0.2s ease;
-}
-
-.price-input:focus {
-    border-color: #d97706;
-    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.35);
-}
-
-.price-input::-webkit-outer-spin-button,
-.price-input::-webkit-inner-spin-button {
-    -webkit-appearance: none;
-    margin: 0;
-}
-
-.price-input[type=number] {
-    -moz-appearance: textfield;
-}
-
 .stage-tag {
     display: inline-block;
     padding: 4px 10px;
@@ -2954,9 +2458,9 @@ onUnmounted(() => {
 }
 
 .status-draft {
-    background: rgba(245, 158, 11, 0.12);
-    color: #d97706;
-    border: 1px solid rgba(245, 158, 11, 0.3);
+    background: rgba(37, 99, 235, 0.1);
+    color: #2563eb;
+    border: 1px solid rgba(37, 99, 235, 0.25);
 }
 
 .action-buttons {
@@ -3626,25 +3130,6 @@ onUnmounted(() => {
 }
 
 /* ======== 表单 ======== */
-.form-row {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
-}
-
-.form-group {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-bottom: 16px;
-}
-
-.form-label {
-    font-size: 14px;
-    font-weight: 700;
-    color: #334155;
-}
-
 .form-input {
     padding: 10px 14px;
     border: 1px solid #e2e8f0;
@@ -3667,114 +3152,7 @@ onUnmounted(() => {
     color: #cbd5e1;
 }
 
-.form-textarea {
-    padding: 10px 14px;
-    border: 1px solid #e2e8f0;
-    border-radius: 10px;
-    font-size: 14px;
-    font-weight: 500;
-    color: #1e293b;
-    background: #f8fafc;
-    outline: none;
-    transition: all 0.2s ease;
-    resize: vertical;
-    font-family: inherit;
-}
-
-.form-textarea:focus {
-    border-color: #2563eb;
-    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.1);
-    background: #fff;
-}
-
-.form-textarea::placeholder {
-    color: #cbd5e1;
-}
-
-/* 能力特点编辑 */
-.add-ability-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    border-radius: 6px;
-    border: 2px solid #2563eb;
-    background: #fff;
-    color: #2563eb;
-    font-size: 16px;
-    font-weight: 700;
-    cursor: pointer;
-    margin-left: 8px;
-    transition: all 0.2s ease;
-}
-
-.add-ability-btn:hover {
-    background: #2563eb;
-    color: #fff;
-    transform: scale(1.1);
-}
-
-.abilities-list-edit {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-
-.ability-item {
-    display: flex;
-    gap: 10px;
-    align-items: center;
-}
-
-.ability-input {
-    flex: 1;
-}
-
-.remove-ability-btn {
-    width: 32px;
-    height: 32px;
-    border-radius: 8px;
-    border: 2px solid #ef4444;
-    background: #fff;
-    color: #ef4444;
-    font-size: 20px;
-    font-weight: 300;
-    cursor: pointer;
-    transition: all 0.2s ease;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-}
-
-.remove-ability-btn:hover {
-    background: #ef4444;
-    color: #fff;
-    transform: scale(1.1);
-}
-
-.no-abilities-hint {
-    font-size: 13px;
-    color: #94a3b8;
-    font-style: italic;
-    margin: 0;
-    padding: 12px;
-    text-align: center;
-    background: #f8fafc;
-    border-radius: 8px;
-    border: 2px dashed #e2e8f0;
-}
-
-.custom-group-input {
-    margin-top: 4px;
-}
-
 /* 颜色选择器 */
-.color-picker-section {
-    margin-top: 12px;
-}
-
 .color-picker-row {
     display: flex;
     align-items: center;
@@ -3857,12 +3235,6 @@ onUnmounted(() => {
     object-fit: cover;
     border: 2px solid rgba(37, 99, 235, 0.15);
     background: #f1f5f9;
-}
-
-.upload-row {
-    margin-top: 10px;
-    display: flex;
-    justify-content: center;
 }
 
 .upload-btn {
@@ -4006,28 +3378,28 @@ onUnmounted(() => {
 .btn-draft {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 10px 28px;
-    border: 2px solid #f59e0b;
-    border-radius: 12px;
-    font-size: 14px;
-    font-weight: 700;
-    color: #d97706;
-    background: #fffbeb;
+    gap: 6px;
+    height: 36px;
+    padding: 0 16px;
+    border: 1px solid rgba(37, 99, 235, 0.35);
+    border-radius: 10px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #2563eb;
+    background: rgba(37, 99, 235, 0.06);
     cursor: pointer;
-    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: background 0.16s ease, border-color 0.16s ease;
 }
 
 .btn-draft:hover:not(:disabled) {
-    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
-    color: #fff;
-    border-color: transparent;
-    transform: translateY(-2px);
-    box-shadow: 0 8px 22px rgba(245, 158, 11, 0.4);
+    background: rgba(37, 99, 235, 0.12);
+    border-color: rgba(37, 99, 235, 0.55);
+    transform: none;
+    box-shadow: none;
 }
 
 .btn-draft:active:not(:disabled) {
-    transform: translateY(0) scale(0.98);
+    transform: none;
 }
 
 .btn-draft:disabled {
@@ -4144,12 +3516,6 @@ onUnmounted(() => {
         min-width: 0;
     }
 
-    .filter-select {
-        flex: 1;
-        min-width: 0;
-        width: 100%;
-    }
-
     .filter-attributes {
         width: 100%;
         min-width: 0;
@@ -4202,83 +3568,72 @@ onUnmounted(() => {
     }
 
     /* 分组管理卡片单列 */
-    .group-color-manager {
-        padding: 14px;
-        border-radius: 14px;
-        margin-bottom: 14px;
-    }
-
-    .color-cards-grid {
-        grid-template-columns: 1fr;
-        gap: 10px;
-    }
-
-    .section-title-text {
-        font-size: 15px;
-        margin-bottom: 12px;
-    }
 }
 
-/* ======== 草稿箱模式样式 ======== */
+/* ======== 草稿箱模式样式（沿用主题） ======== */
 .pet-manage-page.draft-mode .page-header {
     padding-bottom: 16px;
-    border-bottom: 2px solid rgba(245, 158, 11, 0.15);
-    margin-bottom: 20px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+    margin-bottom: 18px;
 }
 
 .draft-mode .page-title {
-    color: #000000;
-    -webkit-text-fill-color: #000000;
+    color: #1e293b;
+    -webkit-text-fill-color: #1e293b;
 }
 
 .page-subtitle {
-    font-size: 14px;
-    color: #92400e;
-    margin: 4px 0 0 0;
+    font-size: 13px;
+    color: #94a3b8;
+    margin: 3px 0 0 0;
     font-weight: 500;
-    opacity: 0.7;
 }
 
 .btn-draft-add {
-    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%) !important;
-    box-shadow: 0 6px 20px rgba(245, 158, 11, 0.35) !important;
+    background: #2563eb !important;
+    border-color: #2563eb !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08) !important;
 }
 
 .btn-draft-add:hover {
-    box-shadow: 0 10px 28px rgba(245, 158, 11, 0.5) !important;
+    background: #1d4ed8 !important;
+    border-color: #1d4ed8 !important;
+    box-shadow: 0 2px 8px -2px rgba(37, 99, 235, 0.45) !important;
 }
 
 .draft-count-badge {
     display: inline-flex;
     align-items: center;
-    padding: 8px 18px;
-    background: linear-gradient(135deg, rgba(245, 158, 11, 0.12) 0%, rgba(217, 119, 6, 0.08) 100%);
-    border: 2px solid rgba(245, 158, 11, 0.25);
-    border-radius: 12px;
-    font-size: 14px;
+    height: 32px;
+    padding: 0 14px;
+    background: rgba(37, 99, 235, 0.08);
+    border: 1px solid rgba(37, 99, 235, 0.2);
+    border-radius: 9px;
+    font-size: 13px;
     font-weight: 700;
-    color: #92400e;
+    color: #2563eb;
     white-space: nowrap;
 }
 
 .filter-bar-draft {
-    border-color: rgba(245, 158, 11, 0.2) !important;
-    background: linear-gradient(145deg, rgba(255, 251, 235, 0.98) 0%, rgba(254, 243, 199, 0.94) 100%) !important;
+    border-color: rgba(148, 163, 184, 0.22) !important;
+    background: rgba(255, 255, 255, 0.82) !important;
 }
 
 .btn-back-pets {
     display: flex;
     align-items: center;
     gap: 4px;
-    padding: 10px 18px;
+    height: 38px;
+    padding: 0 14px;
     border-radius: 10px;
-    font-size: 13px;
-    font-weight: 700;
-    border: 2px solid #e2e8f0;
+    font-size: 13.5px;
+    font-weight: 600;
+    border: 1px solid rgba(148, 163, 184, 0.35);
     background: #fff;
     color: #475569;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: all 0.16s ease;
     white-space: nowrap;
 }
 
@@ -4290,37 +3645,37 @@ onUnmounted(() => {
 }
 
 .draft-mode .table-wrapper {
-    border-color: rgba(245, 158, 11, 0.2) !important;
-    background: linear-gradient(145deg, rgba(255, 251, 235, 0.98) 0%, rgba(254, 243, 199, 0.94) 100%) !important;
+    border-color: rgba(148, 163, 184, 0.22) !important;
+    background: rgba(255, 255, 255, 0.82) !important;
 }
 
 .draft-mode .pet-table thead {
-    background: linear-gradient(135deg, #78350f 0%, #92400e 50%, #78350f 100%) !important;
-    border-bottom-color: rgba(245, 158, 11, 0.4) !important;
+    background: rgba(241, 245, 249, 0.96) !important;
+    border-bottom-color: rgba(148, 163, 184, 0.25) !important;
 }
 
 .draft-mode .pet-table th {
-    color: #fcd34d !important;
+    color: #8494ab !important;
 }
 
 .draft-mode .pet-table tbody tr:hover {
-    background: rgba(245, 158, 11, 0.06) !important;
+    background: rgba(37, 99, 235, 0.05) !important;
 }
 
 .draft-mode .drag-handle:hover,
 .draft-mode .pet-row:hover .drag-handle {
-    color: #d97706 !important;
+    color: #2563eb !important;
 }
 
 .draft-mode .btn-sort.active {
-    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%) !important;
-    box-shadow: 0 4px 14px rgba(245, 158, 11, 0.4) !important;
+    background: #2563eb !important;
+    box-shadow: 0 2px 8px -2px rgba(37, 99, 235, 0.5) !important;
 }
 
 .draft-mode .btn-sort:hover {
-    border-color: #f59e0b !important;
-    color: #d97706 !important;
-    box-shadow: 0 4px 12px rgba(245, 158, 11, 0.15) !important;
+    border-color: #93c5fd !important;
+    color: #2563eb !important;
+    box-shadow: none !important;
 }
 
 /* Toast 提示 */
@@ -4454,12 +3809,6 @@ onUnmounted(() => {
     color: #475569;
 }
 
-.mobile-price-input {
-    width: 64px;
-    padding: 4px 8px;
-    font-size: 13px;
-}
-
 .mobile-card-actions {
     display: flex;
     gap: 8px;
@@ -4508,10 +3857,13 @@ onUnmounted(() => {
     box-shadow: 0 2px 8px rgba(6, 182, 212, 0.3);
 }
 
-.mobile-btn-draft {
-    color: #fff;
-    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
-    box-shadow: 0 2px 8px rgba(245, 158, 11, 0.3);
+.mobile-btn-draft,
+.mobile-btn-complete,
+.mobile-btn-finish {
+    color: #2563eb;
+    background: rgba(37, 99, 235, 0.08);
+    border: 1px solid rgba(37, 99, 235, 0.3);
+    box-shadow: none;
 }
 
 .mobile-btn-delete {
@@ -4521,26 +3873,28 @@ onUnmounted(() => {
 }
 
 .mobile-btn-complete {
-    color: #fff;
-    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
-    box-shadow: 0 2px 8px rgba(245, 158, 11, 0.3);
+    color: #ffffff;
+    background: #2563eb;
+    border-color: #2563eb;
+    box-shadow: 0 2px 8px -3px rgba(37, 99, 235, 0.6);
 }
 
 .mobile-btn-finish {
-    color: #fff;
-    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
-    box-shadow: 0 2px 8px rgba(245, 158, 11, 0.3);
+    color: #ffffff;
+    background: #2563eb;
+    border-color: #2563eb;
+    box-shadow: 0 2px 8px -3px rgba(37, 99, 235, 0.6);
 }
 
 /* 草稿箱模式下移动端卡片样式 */
 .draft-mode .mobile-pet-card {
-    border-color: rgba(245, 158, 11, 0.2);
-    background: linear-gradient(145deg, rgba(255, 251, 235, 0.98) 0%, rgba(254, 243, 199, 0.94) 100%);
+    border-color: rgba(148, 163, 184, 0.22);
+    background: #ffffff;
 }
 
 .draft-mode .mobile-empty {
-    border-color: rgba(245, 158, 11, 0.2);
-    background: linear-gradient(145deg, rgba(255, 251, 235, 0.98) 0%, rgba(254, 243, 199, 0.94) 100%);
+    border-color: rgba(148, 163, 184, 0.25);
+    background: #f8fafc;
 }
 
 /* ======== 小屏（<=480px）微调 ======== */
@@ -4575,8 +3929,7 @@ onUnmounted(() => {
         font-size: 12px;
     }
 
-    .search-input,
-    .filter-select {
+    .search-input {
         font-size: 13px;
         padding: 8px 12px;
     }
@@ -4595,18 +3948,6 @@ onUnmounted(() => {
     .btn-refresh {
         padding: 7px 10px;
         font-size: 12px;
-    }
-
-    .group-color-manager {
-        padding: 12px;
-    }
-
-    .color-card {
-        padding: 12px;
-    }
-
-    .group-name {
-        font-size: 13px;
     }
 
     .mobile-pet-card {
@@ -4640,6 +3981,996 @@ onUnmounted(() => {
     .modal-footer {
         padding: 10px 12px 14px;
         flex-wrap: wrap;
+    }
+}
+.drawer-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 20px 24px 16px;
+    background: #ffffff;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.drawer-head-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.drawer-title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 800;
+    color: #0f172a;
+    letter-spacing: 0.3px;
+}
+
+.drawer-sub {
+    margin: 6px 0 0;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: #8494ab;
+}
+
+.drawer-close {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    background: #f8fafc;
+    color: #64748b;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.18s ease;
+    flex-shrink: 0;
+}
+
+.drawer-close:hover {
+    background: rgba(239, 68, 68, 0.08);
+    border-color: rgba(239, 68, 68, 0.35);
+    color: #ef4444;
+}
+
+.drawer-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px 24px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    scrollbar-width: thin;
+}
+
+.drawer-body::-webkit-scrollbar {
+    width: 8px;
+}
+
+.drawer-body::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.4);
+    border-radius: 4px;
+}
+
+.drawer-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 14px 24px;
+    background: #ffffff;
+    border-top: 1px solid rgba(148, 163, 184, 0.18);
+    box-shadow: 0 -8px 20px -18px rgba(15, 23, 42, 0.5);
+}
+
+/* 类型切换 */
+.type-picker {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 5px;
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 14px;
+    flex-shrink: 0;
+}
+
+.type-chip {
+    flex: 1 1 auto;
+    min-width: 84px;
+    height: 34px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: transparent;
+    color: #64748b;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.type-chip:hover {
+    background: rgba(37, 99, 235, 0.08);
+    color: #2563eb;
+}
+
+.type-chip.active {
+    background: linear-gradient(135deg, #4f9dff 0%, #2563eb 100%);
+    color: #ffffff;
+    box-shadow: 0 6px 16px -6px rgba(37, 99, 235, 0.7);
+}
+
+/* 分区卡片 */
+.form-block {
+    background: #ffffff;
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 10px 24px -20px rgba(15, 23, 42, 0.5);
+    /* 关键：防止 flex 容器高度不足时被压缩裁切内容 */
+    flex-shrink: 0;
+}
+
+.block-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+    font-size: 13.5px;
+    font-weight: 800;
+    color: #1e293b;
+    background: linear-gradient(90deg, rgba(59, 130, 246, 0.08), rgba(59, 130, 246, 0));
+    border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.block-index {
+    font-size: 11px;
+    font-weight: 800;
+    color: #3b82f6;
+    background: rgba(59, 130, 246, 0.12);
+    border-radius: 6px;
+    padding: 2px 6px;
+    letter-spacing: 0.5px;
+}
+
+.block-optional {
+    margin-left: auto;
+    font-size: 11px;
+    font-weight: 600;
+    color: #a8b4c6;
+    letter-spacing: 0.5px;
+}
+
+.block-body {
+    padding: 14px 16px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.field-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.field-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #5b6b82;
+    letter-spacing: 0.2px;
+}
+
+.field-label i {
+    color: #ef4444;
+    font-style: normal;
+}
+
+.field-tip {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #f59e0b;
+    background: rgba(245, 158, 11, 0.12);
+    border-radius: 5px;
+    padding: 1px 6px;
+}
+
+.field-input,
+.field-textarea {
+    width: 100%;
+    padding: 0 12px;
+    height: 36px;
+    border-radius: 10px;
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    background: rgba(248, 250, 252, 0.9);
+    color: #1e293b;
+    font-size: 13px;
+    font-weight: 500;
+    outline: none;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.field-textarea {
+    height: auto;
+    padding: 10px 12px;
+    line-height: 1.6;
+    resize: vertical;
+    font-family: inherit;
+}
+
+.field-input:focus,
+.field-textarea:focus {
+    border-color: #3b82f6;
+    background: #ffffff;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14);
+}
+
+.field-input::placeholder,
+.field-textarea::placeholder {
+    color: #a8b4c6;
+    font-weight: 500;
+}
+
+.image-input-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.mini-upload {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px dashed rgba(59, 130, 246, 0.5);
+    background: rgba(59, 130, 246, 0.06);
+    color: #2563eb;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: all 0.18s ease;
+}
+
+.mini-upload:hover,
+.mini-upload.drag-over {
+    background: rgba(59, 130, 246, 0.14);
+    border-style: solid;
+}
+
+.mini-upload input {
+    display: none;
+}
+
+.image-preview {
+    margin-top: 8px;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    background: #f1f5f9;
+    width: 100%;
+    max-width: 220px;
+    aspect-ratio: 1 / 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.image-preview.small {
+    max-width: 140px;
+}
+
+.image-preview .preview-img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+/* 属性选择 */
+.attr-select-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: 7px;
+}
+
+.attr-select-btn {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 5px;
+    height: 34px;
+    padding: 0 9px;
+    border-radius: 9px;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    background: #f8fafc;
+    color: #64748b;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+.attr-select-btn:hover {
+    border-color: #93c5fd;
+    color: #2563eb;
+    transform: none;
+    box-shadow: none;
+}
+
+.attr-select-btn.selected {
+    border-color: #3b82f6;
+    background: rgba(59, 130, 246, 0.1);
+    color: #2563eb;
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.14);
+}
+
+.attr-select-icon {
+    width: 18px;
+    height: 18px;
+    object-fit: contain;
+}
+
+/* 种族值 */
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.stat-field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 10px;
+    background: rgba(248, 250, 252, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.stat-name {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #8494ab;
+    flex-shrink: 0;
+}
+
+.stat-input {
+    height: 28px;
+    padding: 0 6px;
+    text-align: center;
+    font-weight: 700;
+    border: none;
+    background: transparent;
+}
+
+.stat-input:focus {
+    box-shadow: none;
+    background: rgba(59, 130, 246, 0.08);
+}
+
+.stat-total-inline {
+    margin-left: auto;
+    font-size: 11px;
+    font-weight: 700;
+    color: #3b82f6;
+    background: rgba(59, 130, 246, 0.1);
+    border-radius: 6px;
+    padding: 1px 7px;
+}
+
+/* 自定义分组 */
+.custom-group-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 12px;
+    background: rgba(59, 130, 246, 0.05);
+    border: 1px dashed rgba(59, 130, 246, 0.3);
+}
+
+.color-picker-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.preset-colors {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+}
+
+.preset-color-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    border: 2px solid rgba(255, 255, 255, 0.9);
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.2);
+    cursor: pointer;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.preset-color-btn:hover {
+    transform: scale(1.12);
+}
+
+.preset-color-btn.selected {
+    border-color: #1e293b;
+    transform: scale(1.2);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.3);
+}
+
+.filter-group-select {
+    width: 150px;
+}
+
+@media (max-width: 768px) {
+
+    .drawer-head {
+        padding: 16px 16px 12px;
+    }
+
+    .drawer-body {
+        padding: 12px 14px 22px;
+    }
+
+    .drawer-foot {
+        padding: 12px 14px;
+    }
+
+    .field-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .stats-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .filter-group-select {
+        width: 130px;
+    }
+}
+/* ═════════ 添加/编辑弹窗（居中） ═════════ */
+.form-modal {
+    max-width: 940px;
+    max-height: 88vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-width: 1px;
+    border-color: rgba(148, 163, 184, 0.25);
+    animation: modalIn 0.28s cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+.form-modal .drawer-head {
+    padding: 16px 22px 14px;
+    background: #ffffff;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+    flex-shrink: 0;
+}
+
+.form-modal .drawer-body {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    padding: 16px 22px 20px;
+    background: #f7f9fc;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.form-modal .drawer-foot {
+    flex-shrink: 0;
+    padding: 12px 22px;
+    background: #ffffff;
+    border-top: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.form-modal .type-picker {
+    background: #ffffff;
+}
+
+@media (max-width: 768px) {
+    .form-modal {
+        max-height: 92vh;
+        max-width: 96vw;
+        border-radius: 16px;
+    }
+
+    .form-modal .drawer-head {
+        padding: 12px 14px;
+    }
+
+    .form-modal .drawer-body {
+        padding: 12px 14px 16px;
+        gap: 10px;
+    }
+
+    .form-modal .drawer-foot {
+        padding: 10px 14px;
+        gap: 8px;
+    }
+
+    .form-modal .drawer-foot > button {
+        flex: 1 1 0;
+        min-width: 0;
+        justify-content: center;
+        padding: 0 8px;
+        font-size: 13px;
+    }
+
+    .type-picker {
+        display: flex;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        gap: 6px;
+        padding-bottom: 4px;
+    }
+
+    .type-picker::-webkit-scrollbar {
+        height: 0;
+    }
+
+    .type-picker > * {
+        flex: 0 0 auto;
+    }
+
+    .field-grid {
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+
+    .attr-select-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+    }
+
+    .attr-select-btn {
+        height: 32px;
+        padding: 0 7px;
+        font-size: 11.5px;
+    }
+
+    /* 批量导入：窄屏横向滚动，避免列挤压 */
+    .modal-batch {
+        max-width: 96vw;
+    }
+
+    .modal-batch .batch-body {
+        max-height: 66vh;
+        padding: 12px 12px 4px;
+        overflow-x: hidden;
+    }
+
+    .batch-table {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        padding-bottom: 4px;
+    }
+
+    .batch-row {
+        min-width: 660px;
+    }
+
+    .batch-toolbar {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .batch-field {
+        flex: 1 1 130px;
+    }
+
+    .batch-field .form-input {
+        width: 100%;
+    }
+
+    .batch-toolbar-actions {
+        width: 100%;
+        display: flex;
+        gap: 8px;
+    }
+
+    .batch-toolbar-actions .batch-tool-btn {
+        flex: 1 1 0;
+    }
+
+    .modal-batch .modal-footer {
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 10px 12px;
+    }
+}
+
+/* ═════════ 批量导入弹窗优化 ═════════ */
+.modal-batch {
+    max-width: 1020px;
+    border-width: 1px;
+    border-color: rgba(148, 163, 184, 0.25);
+}
+
+.modal-batch .modal-header {
+    background: linear-gradient(120deg, #eff6ff 0%, #e6f0fe 100%);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+    padding: 16px 22px;
+}
+
+.modal-batch .modal-title {
+    color: #1e293b;
+    letter-spacing: 0.3px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.modal-batch .modal-close {
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    background: #ffffff;
+    color: #64748b;
+    width: 30px;
+    height: 30px;
+}
+
+.modal-batch .modal-close:hover {
+    background: rgba(239, 68, 68, 0.1);
+    border-color: rgba(239, 68, 68, 0.4);
+    color: #ef4444;
+    transform: none;
+    box-shadow: none;
+}
+
+.modal-batch .batch-body {
+    max-height: 64vh;
+    padding: 16px 22px 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+/* 拖放区 */
+.batch-dropzone {
+    padding: 18px 16px;
+    border-radius: 14px;
+    border: 1.5px dashed rgba(59, 130, 246, 0.4);
+    background:
+        radial-gradient(circle at 50% 0%, rgba(59, 130, 246, 0.1), rgba(59, 130, 246, 0) 70%),
+        #f8fbff;
+    gap: 4px;
+}
+
+.batch-dropzone.drag-over {
+    border-style: solid;
+    border-color: #2563eb;
+    background: rgba(37, 99, 235, 0.08);
+    transform: scale(1.005);
+    box-shadow: 0 10px 30px -18px rgba(37, 99, 235, 0.8);
+}
+
+.batch-drop-icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #4f9dff, #2563eb);
+    color: #ffffff;
+    box-shadow: 0 8px 18px -10px rgba(37, 99, 235, 0.9);
+    margin-bottom: 4px;
+}
+
+.batch-drop-text {
+    font-size: 14px;
+    color: #1e293b;
+}
+
+.batch-drop-sub {
+    font-size: 11.5px;
+    color: #94a3b8;
+}
+
+.batch-drop-actions {
+    margin-top: 10px;
+    gap: 8px;
+}
+
+.modal-batch .upload-btn {
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 9px;
+    border: 1px solid rgba(59, 130, 246, 0.35);
+    background: #ffffff;
+    color: #2563eb;
+    font-size: 12.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.modal-batch .upload-btn:hover {
+    background: rgba(37, 99, 235, 0.08);
+    border-color: #2563eb;
+}
+
+/* 工具条 */
+.batch-toolbar {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #ffffff;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    gap: 10px;
+    align-items: flex-end;
+}
+
+.batch-field {
+    font-size: 11px;
+    color: #8494ab;
+    letter-spacing: 0.3px;
+    gap: 5px;
+}
+
+.batch-field .form-input {
+    width: 128px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 9px;
+    font-size: 12.5px;
+}
+
+.batch-tool-btn {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 9px;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    color: #475569;
+    font-size: 12px;
+    background: #f8fafc;
+}
+
+.batch-tool-btn:hover {
+    border-color: #93c5fd;
+    color: #2563eb;
+    background: rgba(37, 99, 235, 0.06);
+}
+
+/* 列表 */
+.batch-table {
+    gap: 5px;
+}
+
+.batch-table-head,
+.batch-row {
+    grid-template-columns: 52px minmax(140px, 1.3fr) minmax(150px, 1.5fr) minmax(110px, 1fr) 108px 78px 32px;
+    gap: 8px;
+}
+
+.batch-table-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 6px 10px;
+    border-radius: 9px;
+    background: rgba(241, 245, 249, 0.96);
+    backdrop-filter: blur(6px);
+    font-size: 11px;
+    font-weight: 700;
+    color: #8494ab;
+    letter-spacing: 0.4px;
+}
+
+.batch-item {
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 12px;
+    background: #ffffff;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.batch-item:hover {
+    border-color: rgba(96, 165, 250, 0.5);
+    box-shadow: 0 6px 16px -12px rgba(37, 99, 235, 0.6);
+}
+
+.batch-row {
+    padding: 7px 10px;
+}
+
+.batch-row:hover {
+    background: #f8fafc;
+}
+
+.batch-thumb {
+    width: 40px;
+    height: 40px;
+    border-radius: 9px;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    background:
+        radial-gradient(circle at 50% 20%, #ffffff, rgba(255, 255, 255, 0) 70%),
+        #eef4ff;
+}
+
+.batch-name-input,
+.batch-mini-input {
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    background: rgba(248, 250, 252, 0.9);
+}
+
+.batch-name-input:focus,
+.batch-mini-input:focus {
+    border-color: #3b82f6;
+    background: #ffffff;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+    outline: none;
+}
+
+.batch-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.batch-status.st-pending {
+    background: rgba(148, 163, 184, 0.14);
+    color: #64748b;
+}
+
+.batch-status.st-uploading,
+.batch-status.st-saving {
+    background: rgba(59, 130, 246, 0.12);
+    color: #2563eb;
+}
+
+.batch-status.st-done {
+    background: rgba(34, 197, 94, 0.12);
+    color: #15803d;
+}
+
+.batch-status.st-error {
+    background: rgba(239, 68, 68, 0.12);
+    color: #dc2626;
+}
+
+.batch-remove {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+}
+
+.batch-remove:hover {
+    background: rgba(239, 68, 68, 0.1);
+    color: #ef4444;
+}
+
+.batch-attr-panel {
+    padding: 10px 12px;
+    background: #f8fafc;
+    border-top: 1px dashed rgba(148, 163, 184, 0.25);
+}
+
+.batch-empty {
+    padding: 26px 16px;
+    border-radius: 12px;
+    border: 1px dashed rgba(148, 163, 184, 0.3);
+    background: #fafcff;
+    font-size: 12.5px;
+}
+
+.modal-batch .modal-footer {
+    padding: 12px 22px;
+    background: #ffffff;
+    border-top: 1px solid rgba(148, 163, 184, 0.18);
+    align-items: center;
+    gap: 10px;
+}
+
+.batch-progress {
+    margin-right: auto;
+    font-size: 12px;
+    font-weight: 700;
+    color: #2563eb;
+    background: rgba(59, 130, 246, 0.1);
+    border-radius: 999px;
+    padding: 4px 12px;
+}
+
+/* ═════════ 移动端精灵卡片紧凑化 ═════════ */
+.mobile-card-list {
+    gap: 8px;
+}
+
+.mobile-pet-card {
+    padding: 11px 12px;
+    border-radius: 13px;
+    border-width: 1px;
+    background: #ffffff;
+    box-shadow: 0 8px 18px -18px rgba(15, 23, 42, 0.55);
+}
+
+.mobile-card-top {
+    gap: 10px;
+    margin-bottom: 7px;
+}
+
+.mobile-card-thumb {
+    width: 50px;
+    height: 50px;
+    border-radius: 10px;
+    border-width: 1px;
+}
+
+.mobile-card-info {
+    gap: 4px;
+}
+
+.mobile-card-name {
+    font-size: 14.5px;
+    max-width: 46vw;
+}
+
+.mobile-card-meta {
+    gap: 8px;
+    font-size: 11.5px;
+}
+
+.mobile-card-actions {
+    padding-top: 7px;
+    gap: 6px;
+    border-top-color: rgba(226, 232, 240, 0.7);
+}
+
+.mobile-btn {
+    min-height: 32px;
+    padding: 0 11px;
+    font-size: 12.5px;
+    border-radius: 8px;
+    gap: 3px;
+}
+
+@media (max-width: 480px) {
+    .mobile-pet-card {
+        padding: 10px;
+    }
+
+    .mobile-card-thumb {
+        width: 46px;
+        height: 46px;
+    }
+
+    .mobile-btn {
+        min-height: 30px;
+        padding: 0 9px;
+        font-size: 12px;
     }
 }
 </style>

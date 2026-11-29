@@ -32,7 +32,6 @@ def pet_to_dict(pet) -> dict:
         "price": pet.price,
         "attributes": _safe_json(pet.attributes, []),
         "description": pet.description or "",
-        "abilities": _safe_json(pet.abilities, []),
         "stage": pet.stage or "I阶段",
         "season": pet.season or "",
         "dex_number": pet.dex_number or "",

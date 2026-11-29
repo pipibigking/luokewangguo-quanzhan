@@ -269,15 +269,6 @@ onUnmounted(() => {
                             <h4 class="block-title">图鉴记载</h4>
                             <p class="desc-text">{{ currentPet.description || '暂无图鉴记载' }}</p>
                         </div>
-
-                        <div v-if="currentPet.abilities && currentPet.abilities.length" class="text-block">
-                            <h4 class="block-title">能力特点</h4>
-                            <ul class="ability-list">
-                                <li v-for="(ability, index) in currentPet.abilities" :key="index">
-                                    <span class="ability-dot"></span>{{ ability }}
-                                </li>
-                            </ul>
-                        </div>
                     </section>
                 </div>
             </div>
@@ -530,7 +521,6 @@ onUnmounted(() => {
     object-fit: contain;
 }
 
-.price-chip,
 .egg-card {
     display: flex;
     align-items: center;
@@ -864,37 +854,6 @@ onUnmounted(() => {
     font-size: 13px;
     line-height: 1.85;
     color: #334155;
-}
-
-.ability-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.ability-list li {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    padding: 8px 12px;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.88);
-    border: 1px solid rgba(59, 130, 246, 0.12);
-    font-size: 12.5px;
-    line-height: 1.6;
-    color: #334155;
-}
-
-.ability-dot {
-    flex-shrink: 0;
-    width: 5px;
-    height: 5px;
-    margin-top: 7px;
-    border-radius: 50%;
-    background: #0ea5e9;
 }
 
 /* 左右切换按钮 */
